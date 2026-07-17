@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
   <img src="https://img.shields.io/badge/python-3-blue.svg" alt="Python 3">
   <img src="https://img.shields.io/badge/dependencies-none-brightgreen.svg" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-152%20passing-brightgreen.svg" alt="152 tests passing">
+  <img src="https://img.shields.io/badge/tests-164%20passing-brightgreen.svg" alt="164 tests passing">
   <img src="https://img.shields.io/badge/white--label-yes-blueviolet.svg" alt="White-label">
 </p>
 
@@ -275,6 +275,51 @@ A dataset is a JSON list (or JSONL) of records with an `input` and an `expected`
 a grounding `context` and an explicit `quality`. Predictions come from a `prediction` field already
 on each record (offline replay, no key needed) or from a `predict(input)` callable you wire to your
 own model.
+
+## AI cost governance from provider exports
+
+The cost-governance CLI is the telemetry counterpart to an AI audit. It reads exported provider
+usage, normalizes every row to `model`, `tokens_in`, `tokens_out`, `cost_usd`, and UTC `day`, then
+writes daily and ISO-week Markdown reports. Each period shows total spend, per-model spend and token
+share, the frontier versus workhorse token mix, and its routing-policy result.
+
+Export CSV data with model, time bucket, input tokens, output tokens, and USD cost columns. The
+Anthropic collector accepts Console names such as `Date`, `Model`, `Uncached Input Tokens`,
+`Cache Read Input Tokens`, `Cache Creation Input Tokens`, `Output Tokens`, and `Cost (USD)`. The
+OpenAI collector accepts Usage Dashboard variants such as `start_time`, `model_id`,
+`prompt_tokens`, `completion_tokens`, `amount`, and `currency`. Headers are case-insensitive and
+spaces or punctuation can replace underscores. Extra workspace, project, API-key, service-tier,
+and request-count columns are ignored. A missing required field, malformed value, negative count,
+ambiguous header, or non-USD currency stops the run with a file and row error. Costs are taken from
+the export and are never guessed from a price table.
+
+Edit [`policy.yaml`](policy.yaml) to identify frontier model IDs or shell-style model patterns and
+set their maximum share of total input plus output tokens. Every unmatched model is a workhorse:
+
+```yaml
+routing:
+  frontier_models:
+    - claude-opus-*
+    - gpt-5*
+  frontier_max_token_percent: 30
+```
+
+Generate both reports from one or more exports:
+
+```bash
+python3 -m opswatch.cost_governance \
+  --anthropic exports/anthropic-usage.csv \
+  --openai exports/openai-usage.csv \
+  --policy policy.yaml \
+  --daily-out reports/ai-costs-daily.md \
+  --weekly-out reports/ai-costs-weekly.md
+```
+
+Repeat either provider flag to combine non-overlapping export files. The command writes both reports
+before checking the result. It exits `0` when every daily and weekly period complies, `2` when a
+period violates the policy, and `1` for input, policy, or output errors. A policy violation is also
+printed to standard error and marked in the reports, which makes the command suitable for CI or a
+scheduled OpsWatch job.
 
 ## Deployment options
 

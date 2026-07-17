@@ -1,0 +1,6 @@
+# Shell-style patterns classify frontier models. All unmatched models are workhorses.
+routing:
+  frontier_models:
+    - claude-opus-*
+    - gpt-5*
+  frontier_max_token_percent: 30
