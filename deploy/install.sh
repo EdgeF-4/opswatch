@@ -28,6 +28,8 @@ id -u "$APP_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /
 echo "==> Installing code to ${APP_DIR}"
 mkdir -p "$APP_DIR"
 cp -r "$SRC/opswatch" "$APP_DIR/"
+cp -r "$SRC/collectors" "$APP_DIR/"
+cp "$SRC/policy.yaml" "$APP_DIR/policy.yaml"
 chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 
 echo "==> Writing default config to ${CONFIG} (edit this, then restart)"

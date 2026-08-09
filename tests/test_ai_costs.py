@@ -172,5 +172,16 @@ class CostGovernanceReportTest(unittest.TestCase):
             self.assertIn("policy violation", stderr.getvalue())
 
 
+class CostGovernanceInstallTest(unittest.TestCase):
+    def test_installer_copies_cli_dependencies(self):
+        installer = (
+            Path(__file__).parents[1] / "deploy" / "install.sh"
+        ).read_text(encoding="utf-8")
+
+        self.assertIn('cp -r "$SRC/opswatch" "$APP_DIR/"', installer)
+        self.assertIn('cp -r "$SRC/collectors" "$APP_DIR/"', installer)
+        self.assertIn('cp "$SRC/policy.yaml" "$APP_DIR/policy.yaml"', installer)
+
+
 if __name__ == "__main__":
     unittest.main()
