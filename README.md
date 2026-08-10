@@ -152,6 +152,8 @@ That requires Python 3.10 or newer, creates an unprivileged service user,
 installs the code under `/opt`, drops an editable config at
 `/etc/opswatch/config.json`, and registers a `systemd` service that restarts on
 failure and starts on boot. Logs and alerts stream to `journalctl -u opswatch -f`.
+The first install uses the safe local quickstart config. Replace its built-in
+job and local checks with the real jobs and monitors for that server.
 
 The dashboard binds to `127.0.0.1` only. Before exposing it publicly, put TLS in front with
 [`deploy/Caddyfile.example`](deploy/Caddyfile.example). You can use the proxy login, the built-in

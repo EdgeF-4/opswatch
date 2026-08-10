@@ -37,7 +37,7 @@ chown -R "$APP_USER:$APP_USER" "$APP_DIR"
 echo "==> Writing default config to ${CONFIG} (edit this, then restart)"
 mkdir -p "$(dirname "$CONFIG")" /var/lib/opswatch
 if [ ! -f "$CONFIG" ]; then
-  cp "$SRC/config.example.json" "$CONFIG"
+  cp "$SRC/config.quickstart.json" "$CONFIG"
 fi
 chown -R "$APP_USER:$APP_USER" /var/lib/opswatch
 chown "$APP_USER:$APP_USER" "$CONFIG"
