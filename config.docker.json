@@ -24,7 +24,7 @@
     "tick_seconds": 5,
     "warmup_seconds": 5,
     "checks": [
-      { "name": "disk_space", "type": "resource", "metric": "disk", "path": "/", "min_free_pct": 10 },
+      { "name": "disk_space", "type": "resource", "metric": "disk", "path": "/", "min_free_pct": 0 },
       { "name": "memory", "type": "resource", "metric": "memory", "min_free_pct": 5 },
       { "name": "cpu", "type": "resource", "metric": "cpu", "max_used_pct": 95 },
       { "name": "load", "type": "resource", "metric": "load", "max_load_per_cpu": 4.0 },

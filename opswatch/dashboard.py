@@ -97,13 +97,23 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
         def _json(self, code, obj):
             self._send(code, json.dumps(obj).encode("utf-8"), "application/json")
 
+        def _problem(self, code, error, next_step, extra_headers=None):
+            body = json.dumps({
+                "ok": False, "error": error, "next": next_step,
+            }).encode("utf-8")
+            self._send(code, body, "application/json", extra_headers)
+
         def _require_auth(self) -> bool:
             if auth is None:
                 return True
             if auth.check(self.headers.get("Authorization")):
                 return True
-            self._send(401, b"authentication required", "text/plain",
-                       {"WWW-Authenticate": f'Basic realm="{auth.realm}"'})
+            self._problem(
+                401,
+                "authentication required",
+                "supply the configured dashboard username and password over TLS",
+                {"WWW-Authenticate": f'Basic realm="{auth.realm}"'},
+            )
             return False
 
         def do_GET(self):
@@ -126,7 +136,10 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
                            .replace("__BOOT__", boot).encode("utf-8"),
                            "text/html; charset=utf-8")
             else:
-                self._send(404, b"not found", "text/plain")
+                self._problem(
+                    404, "route not found",
+                    "use /, /healthz, /api/status, /api/report, or /api/incidents",
+                )
 
         def do_HEAD(self):
             self.do_GET()
@@ -138,31 +151,50 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
             elif path == "/api/llm/ingest":
                 self._handle_llm_ingest()
             else:
-                self._send(404, b"not found", "text/plain")
+                self._problem(
+                    404, "ingest route not found",
+                    "POST to /api/ingest or enable model ingest and use /api/llm/ingest",
+                )
 
         def _handle_ingest(self):
             if ingest_token is None:
-                self._send(404, b"ingest disabled", "text/plain")
+                self._problem(
+                    404, "ingest is disabled",
+                    "enable ingest in the config, set its token environment variable, and restart",
+                )
                 return
             supplied = (self.headers.get("X-OpsWatch-Token")
                         or _query_param(self.path, "token"))
             if supplied != ingest_token:
-                self._send(401, b"bad ingest token", "text/plain")
+                self._problem(
+                    401, "ingest token was rejected",
+                    "send the configured token in the X-OpsWatch-Token header",
+                )
                 return
             try:
                 length = min(int(self.headers.get("Content-Length", 0)), _MAX_INGEST_BODY)
                 raw = self.rfile.read(length) if length else b"{}"
                 payload = json.loads(raw or b"{}")
             except Exception:  # noqa: BLE001 - a bad body is a client error, not a crash
-                self._json(400, {"ok": False, "error": "invalid json body"})
+                self._problem(
+                    400, "request body is not valid JSON",
+                    "send a JSON object with source, status, and optional detail fields",
+                )
                 return
             source = payload.get("source") or _query_param(self.path, "source")
             if not source:
-                self._json(400, {"ok": False, "error": "missing source"})
+                self._problem(
+                    400, "source is missing",
+                    "add a non-empty source field to the JSON body",
+                )
                 return
             status = (payload.get("status") or "ok").lower()
             if status not in ("ok", "fail"):
-                status = "ok"
+                self._problem(
+                    400, "status must be 'ok' or 'fail'",
+                    "correct the status field and resend the event",
+                )
+                return
             detail = str(payload.get("detail", ""))[:500]
             store.record_ingest(source, status, detail)
             self._json(202, {"ok": True, "source": source, "status": status})
@@ -175,27 +207,42 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
             computed server-side from the configured price book.
             """
             if llm_ingest is None or ingest_token is None:
-                self._send(404, b"llm ingest disabled", "text/plain")
+                self._problem(
+                    404, "model ingest is disabled",
+                    "enable llm and ingest, set the token environment variable, and restart",
+                )
                 return
             supplied = (self.headers.get("X-OpsWatch-Token")
                         or _query_param(self.path, "token"))
             if supplied != ingest_token:
-                self._send(401, b"bad ingest token", "text/plain")
+                self._problem(
+                    401, "ingest token was rejected",
+                    "send the configured token in the X-OpsWatch-Token header",
+                )
                 return
             try:
                 length = min(int(self.headers.get("Content-Length", 0)), _MAX_INGEST_BODY)
                 raw = self.rfile.read(length) if length else b"{}"
                 payload = json.loads(raw or b"{}")
             except Exception:  # noqa: BLE001 - a bad body is a client error, not a crash
-                self._json(400, {"ok": False, "error": "invalid json body"})
+                self._problem(
+                    400, "request body is not valid JSON",
+                    "send a JSON object with model and token-count fields",
+                )
                 return
             if not payload.get("model"):
-                self._json(400, {"ok": False, "error": "missing model"})
+                self._problem(
+                    400, "model is missing",
+                    "add a non-empty model field and resend the record",
+                )
                 return
             try:
                 result = llm_ingest(payload)
             except Exception as exc:  # noqa: BLE001 - report, never crash the server
-                self._json(400, {"ok": False, "error": str(exc)})
+                self._problem(
+                    400, str(exc),
+                    "correct the named model or numeric field and resend the record",
+                )
                 return
             self._json(202, {"ok": True, **result})
 

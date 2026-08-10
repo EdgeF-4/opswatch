@@ -134,7 +134,10 @@ class Scheduler:
             if job.kind == "builtin":
                 fn = REGISTRY.get(job.target)
                 if fn is None:
-                    return 127, f"unknown builtin job '{job.target}'"
+                    return 127, (
+                        f"unknown builtin job '{job.target}'. Next: use a target "
+                        "registered in opswatch.jobs or change kind to command"
+                    )
                 return fn()
             proc = subprocess.run(
                 job.target, shell=True, capture_output=True,
@@ -142,9 +145,15 @@ class Scheduler:
             )
             return proc.returncode, (proc.stdout + proc.stderr).strip()
         except subprocess.TimeoutExpired:
-            return 124, f"timed out after {job.timeout}s"
+            return 124, (
+                f"timed out after {job.timeout}s. Next: inspect the job output "
+                "and either repair it or increase timeout_seconds"
+            )
         except Exception as exc:  # noqa: BLE001 - report, never crash the worker
-            return 1, f"dispatch error: {exc}"
+            return 1, (
+                f"dispatch error: {exc}. Next: verify the command, working "
+                "directory, and service-user permissions, then retry"
+            )
 
     def _handle_result(self, job: Job, status: str, exit_code: int,
                        output: str, attempt: int) -> None:
@@ -157,7 +166,9 @@ class Scheduler:
             self._notifier.notify(Alert(
                 source=f"job:{job.name}", severity="critical",
                 title=f"Job '{job.name}' is failing",
-                detail=f"exit={exit_code} after {attempt} attempt(s): {detail}",
+                detail=(f"exit={exit_code} after {attempt} attempt(s): {detail}. "
+                        "Next: inspect this job's run output, repair its command "
+                        "or dependency, then run it again"),
             ))
         elif previous == "failing":
             self._notifier.notify(Alert(
@@ -172,5 +183,9 @@ class Scheduler:
             try:
                 self.tick()
             except Exception as exc:  # noqa: BLE001 - keep the loop alive
-                log.exception("scheduler tick error: %s", exc)
+                log.exception(
+                    "scheduler tick error: %s. Next: inspect the configured jobs "
+                    "and service-user permissions, then restart",
+                    exc,
+                )
             stop.wait(tick_seconds)

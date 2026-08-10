@@ -68,6 +68,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(len(runs), 3)
         self.assertEqual(len(self.notifier.alerts), 1)
         self.assertEqual(self.notifier.alerts[0].severity, "critical")
+        self.assertIn("Next:", self.notifier.alerts[0].detail)
 
     def test_recovery_emits_recovered_alert(self):
         bad = Job(name="x", kind="command", target="exit 1")
@@ -82,6 +83,7 @@ class DispatchTest(unittest.TestCase):
         self._run_sync(job)
         self.assertEqual(self.store.last_run("u").status, "failed")
         self.assertEqual(self.store.last_run("u").exit_code, 127)
+        self.assertIn("Next:", self.store.last_run("u").output_tail)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,9 @@
 #
 #   scripts/publish.sh
 #
+# Safety contract: this script requires an explicit non-default branch, verifies
+# an existing repository, and never creates a repository or changes visibility.
+#
 # It pushes the current commit to github.com/EdgeF-4/opswatch (branch "main" by
 # default; set PUBLISH_BRANCH to override), creating the public repository first
 # if it does not exist yet. A push credential is resolved in this order:
@@ -18,7 +21,7 @@ set -euo pipefail
 
 GH_USER="EdgeF-4"
 REPO="opswatch"
-BRANCH="${PUBLISH_BRANCH:-main}"
+BRANCH="${PUBLISH_BRANCH:-}"
 DESCRIPTION="Self-hosted automation monitoring and observability stack: scheduling, monitoring, alerting, and LLM cost and quality observability."
 REMOTE_URL="https://github.com/${GH_USER}/${REPO}.git"
 API="https://api.github.com"
@@ -27,21 +30,47 @@ TOKEN_FILE="${HOME}/.config/gh_push_token"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-# Point origin at the right place (create it or correct it).
-if git remote get-url origin >/dev/null 2>&1; then
-  git remote set-url origin "$REMOTE_URL"
-else
-  git remote add origin "$REMOTE_URL"
+if [ -z "$BRANCH" ]; then
+  echo "No review branch selected. Next: rerun with PUBLISH_BRANCH=review/name." >&2
+  exit 2
+fi
+case "$BRANCH" in
+  main|master)
+    echo "Refusing to push the default branch '$BRANCH'. Next: choose a non-default review branch." >&2
+    exit 2
+    ;;
+esac
+if [ "$(git symbolic-ref --quiet --short HEAD || true)" != "$BRANCH" ]; then
+  echo "Current branch is not '$BRANCH'. Next: switch to that review branch and rerun." >&2
+  exit 2
+fi
+if ! git diff --quiet || ! git diff --cached --quiet; then
+  echo "Working tree is not clean. Next: review and commit the intended files, then rerun." >&2
+  exit 2
+fi
+
+python3 -m unittest discover -s tests
+python3 -m compileall -q opswatch scripts
+
+if [ "${PUBLISH_DRY_RUN:-0}" = "1" ]; then
+  echo "Dry run passed. No remote state changed."
+  exit 0
+fi
+
+# Verify origin without changing local repository configuration.
+if ! git remote get-url origin >/dev/null 2>&1; then
+  echo "Origin is missing. Next: add the reviewed repository URL and rerun." >&2
+  exit 2
+fi
+if [ "$(git remote get-url origin)" != "$REMOTE_URL" ]; then
+  echo "Origin does not match the reviewed repository. Next: inspect it with git remote -v and correct it manually." >&2
+  exit 2
 fi
 
 echo "Repository: $ROOT"
 echo "Remote:     $REMOTE_URL"
 echo "Branch:     $BRANCH"
 echo "Commit:     $(git rev-parse --short HEAD) $(git log -1 --pretty=%s)"
-
-if ! git diff --quiet || ! git diff --cached --quiet; then
-  echo "Note: the working tree has uncommitted changes; only committed work is pushed." >&2
-fi
 
 # Resolve a token: the token file wins, otherwise an authenticated gh CLI.
 TOKEN=""
@@ -54,11 +83,11 @@ if [ -z "$TOKEN" ] && command -v gh >/dev/null 2>&1 && gh auth status >/dev/null
   [ -n "$TOKEN" ] && echo "Credential: authenticated GitHub CLI"
 fi
 
-# No credential: do not fail, leave everything committed locally.
+# No credential: fail closed and leave everything committed locally.
 if [ -z "$TOKEN" ]; then
   cat <<EOF
 
-No push credential found, so nothing was pushed. This is not an error.
+No push credential found, so nothing was pushed.
 
 Everything is committed locally on branch '$(git rev-parse --abbrev-ref HEAD)', and
 this script is ready. To publish, set up one credential and re-run it:
@@ -66,18 +95,18 @@ this script is ready. To publish, set up one credential and re-run it:
   Token file (preferred):
     printf '%s' <YOUR_TOKEN> > ${TOKEN_FILE}
     chmod 600 ${TOKEN_FILE}
-    scripts/publish.sh
+    PUBLISH_BRANCH=${BRANCH} scripts/publish.sh
 
   Or the GitHub CLI:
     gh auth login
-    scripts/publish.sh
+    PUBLISH_BRANCH=${BRANCH} scripts/publish.sh
 
 The repository will push to: ${REMOTE_URL} (${BRANCH})
 EOF
-  exit 0
+  exit 2
 fi
 
-# Create the public repository if it does not exist yet.
+# Confirm the existing repository. Never create or change it here.
 ensure_repo() {
   local code
   # A 404 here is the expected "not created yet" case, so do not use -f.
@@ -89,27 +118,8 @@ ensure_repo() {
     echo "Repository exists on GitHub."
     return 0
   fi
-  echo "Creating public repository ${GH_USER}/${REPO}..."
-  local body resp
-  body="$(printf '{"name":"%s","description":"%s","private":false,"has_issues":true,"has_wiki":false}' \
-    "$REPO" "$DESCRIPTION")"
-  resp="$(curl -sS -X POST \
-    -H "Authorization: Bearer ${TOKEN}" \
-    -H "Accept: application/vnd.github+json" \
-    "${API}/user/repos" -d "$body" 2>/dev/null || true)"
-  if printf '%s' "$resp" | grep -q "\"full_name\""; then
-    echo "Created ${GH_USER}/${REPO}."
-    return 0
-  fi
-  # A concurrent or earlier run may have created it between the check and now;
-  # treat "already exists" as success so repeated runs stay idempotent.
-  if printf '%s' "$resp" | grep -q "already exists"; then
-    echo "Repository already exists on GitHub; continuing."
-    return 0
-  fi
-  echo "Could not create the repository automatically (the token may lack" >&2
-  echo "repository-creation permission). Create ${GH_USER}/${REPO} on github.com," >&2
-  echo "then re-run this script. Everything stays committed locally." >&2
+  echo "Existing repository could not be verified (HTTP ${code})." >&2
+  echo "Next: check network access, repository ownership, and token read scope, then rerun." >&2
   return 1
 }
 

@@ -36,43 +36,53 @@ def main(argv: list[str] | None = None) -> int:
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
-    cfg = config_mod.load(args.config)
+    try:
+        cfg = config_mod.load(args.config)
 
-    store = Store(cfg.store_path, retention_days=cfg.retention_days)
-    notifier = Notifier.from_config(cfg, store)
+        store = Store(cfg.store_path, retention_days=cfg.retention_days)
+        notifier = Notifier.from_config(cfg, store)
 
-    jobs = [Job.from_dict(j) for j in cfg.scheduler.get("jobs", [])]
-    monitors = [Monitor.from_dict(m) for m in cfg.monitors.get("checks", [])]
+        jobs = [Job.from_dict(j) for j in cfg.scheduler.get("jobs", [])]
+        monitors = [Monitor.from_dict(m) for m in cfg.monitors.get("checks", [])]
 
-    scheduler = Scheduler(jobs, store, notifier)
-    monitor_runner = MonitorRunner(monitors, store, notifier)
+        scheduler = Scheduler(jobs, store, notifier)
+        monitor_runner = MonitorRunner(monitors, store, notifier)
 
-    auth = auth_mod.from_config(cfg.dashboard, cfg.env)
-    ingest_token = cfg.ingest_token
+        auth = auth_mod.from_config(cfg.dashboard, cfg.env)
+        ingest_token = cfg.ingest_token
 
-    # LLM observability: optional, off unless the config turns it on.
-    llm_settings = LLMSettings.from_dict(cfg.llm)
-    pricing = Pricing.from_settings(llm_settings)
-    llm_runner = LLMRunner(llm_settings, store, notifier, pricing)
-    llm_panel = None
-    llm_ingest = None
-    if llm_settings.enabled:
-        llm_panel = lambda: build_llm_panel(store, llm_settings, pricing)  # noqa: E731
+        # Model observability is optional and off unless config turns it on.
+        llm_settings = LLMSettings.from_dict(cfg.llm)
+        pricing = Pricing.from_settings(llm_settings)
+        llm_runner = LLMRunner(llm_settings, store, notifier, pricing)
+        llm_panel = None
+        llm_ingest = None
+        if llm_settings.enabled:
+            llm_panel = lambda: build_llm_panel(store, llm_settings, pricing)  # noqa: E731
 
-        def llm_ingest(payload):  # noqa: F811 - wired only when enabled
-            cost = record_call(
-                store, pricing, model=payload["model"],
-                input_tokens=int(payload.get("input_tokens", 0)),
-                output_tokens=int(payload.get("output_tokens", 0)),
-                route=str(payload.get("route", "")),
-                prompt=str(payload.get("prompt", "")),
-                prompt_version=str(payload.get("prompt_version", "")),
-                tier=payload.get("tier"),
-                ok=bool(payload.get("ok", True)),
-                quality=payload.get("quality"),
-                latency_ms=int(payload.get("latency_ms", 0)),
-                detail=str(payload.get("detail", ""))[:500])
-            return {"model": payload["model"], "cost_usd": cost}
+            def llm_ingest(payload):  # noqa: F811 - wired only when enabled
+                cost = record_call(
+                    store, pricing, model=payload["model"],
+                    input_tokens=int(payload.get("input_tokens", 0)),
+                    output_tokens=int(payload.get("output_tokens", 0)),
+                    route=str(payload.get("route", "")),
+                    prompt=str(payload.get("prompt", "")),
+                    prompt_version=str(payload.get("prompt_version", "")),
+                    tier=payload.get("tier"),
+                    ok=bool(payload.get("ok", True)),
+                    quality=payload.get("quality"),
+                    latency_ms=int(payload.get("latency_ms", 0)),
+                    detail=str(payload.get("detail", ""))[:500])
+                return {"model": payload["model"], "cost_usd": cost}
+    except (KeyError, OSError, TypeError, ValueError) as exc:
+        message = str(exc)
+        if "Next:" not in message:
+            message += (
+                f". Next: compare '{args.config}' with config.quickstart.json, "
+                "correct the named value, and rerun the same command"
+            )
+        logging.getLogger("opswatch").error("startup failed: %s", message)
+        return 2
 
     stop = threading.Event()
 
@@ -83,11 +93,20 @@ def main(argv: list[str] | None = None) -> int:
     signal.signal(signal.SIGINT, shutdown)
     signal.signal(signal.SIGTERM, shutdown)
 
-    start_dashboard(
-        cfg.dashboard["host"], cfg.dashboard["port"], store,
-        cfg.display_brand, cfg.theme, cfg.report_windows,
-        auth, ingest_token, stop, llm_panel=llm_panel, llm_ingest=llm_ingest,
-    )
+    try:
+        start_dashboard(
+            cfg.dashboard["host"], cfg.dashboard["port"], store,
+            cfg.display_brand, cfg.theme, cfg.report_windows,
+            auth, ingest_token, stop, llm_panel=llm_panel, llm_ingest=llm_ingest,
+        )
+    except OSError as exc:
+        store.close()
+        logging.getLogger("opswatch").error(
+            "dashboard cannot listen on %s:%s: %s. Next: set "
+            "OPSWATCH_DASHBOARD_PORT to an unused port and rerun",
+            cfg.dashboard["host"], cfg.dashboard["port"], exc,
+        )
+        return 2
     threading.Thread(
         target=scheduler.run_forever,
         args=(stop, cfg.scheduler.get("tick_seconds", 2)), daemon=True,

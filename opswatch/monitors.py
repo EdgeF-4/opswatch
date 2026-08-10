@@ -266,21 +266,39 @@ class MonitorRunner:
 
     def run_check(self, monitor: Monitor) -> tuple[bool, str]:
         t = monitor.type
+        actions = {
+            "http": "verify the URL, expected status or body, and timeout, then rerun the check",
+            "disk": "free disk space or lower the configured floor after review",
+            "resource": "inspect the named host resource and correct the threshold after review",
+            "heartbeat": "post a fresh event for this source and verify the ingest token",
+            "webhook": "post an ok event for this source after repairing the upstream job",
+            "job_freshness": "run the named job, inspect its latest output, and correct its schedule",
+            "log_pattern": "inspect the newest matching log line, fix its cause, and rerun the check",
+        }
+        def actionable(result: tuple[bool, str]) -> tuple[bool, str]:
+            ok, detail = result
+            if not ok and "Next:" not in detail:
+                detail = f"{detail}. Next: {actions.get(t, 'correct this monitor in the config')}"
+            return ok, detail
         if t == "http":
-            return check_http(monitor.params)
+            return actionable(check_http(monitor.params))
         if t == "disk":
-            return check_disk(monitor.params)
+            return actionable(check_disk(monitor.params))
         if t == "resource":
-            return check_resource(monitor.params)
+            return actionable(check_resource(monitor.params))
         if t == "heartbeat":
-            return check_heartbeat(monitor.params, self._store)
+            return actionable(check_heartbeat(monitor.params, self._store))
         if t == "webhook":
-            return check_webhook(monitor.params, self._store)
+            return actionable(check_webhook(monitor.params, self._store))
         if t == "job_freshness":
-            return check_job_freshness(monitor.params, self._store)
+            return actionable(check_job_freshness(monitor.params, self._store))
         if t == "log_pattern":
-            return check_log_pattern(monitor.params, self._log_offsets, monitor.name)
-        return False, f"unknown monitor type '{monitor.type}'"
+            return actionable(check_log_pattern(
+                monitor.params, self._log_offsets, monitor.name))
+        return False, (
+            f"unknown monitor type '{monitor.type}'. Next: use http, heartbeat, "
+            "webhook, resource, log_pattern, or job_freshness in the config"
+        )
 
     def tick(self) -> None:
         for monitor in self._monitors:
@@ -289,7 +307,10 @@ class MonitorRunner:
             try:
                 ok, detail = self.run_check(monitor)
             except Exception as exc:  # noqa: BLE001 - a broken check is a failing check
-                ok, detail = False, f"check error: {exc}"
+                ok, detail = False, (
+                    f"check error: {exc}. Next: correct monitor '{monitor.name}' "
+                    "in the config and rerun its check"
+                )
             self._store.record_sample(monitor.name, ok, detail)
             self._record(monitor, ok, detail)
 
@@ -324,5 +345,9 @@ class MonitorRunner:
             try:
                 self.tick()
             except Exception as exc:  # noqa: BLE001 - keep the loop alive
-                log.exception("monitor tick error: %s", exc)
+                log.exception(
+                    "monitor tick error: %s. Next: inspect the named monitor "
+                    "configuration and restart after correcting it",
+                    exc,
+                )
             stop.wait(tick_seconds)

@@ -151,7 +151,11 @@ class LLMRunner:
             self._check_drift(now)
             self._check_evals(now)
         except Exception as exc:  # noqa: BLE001 - a broken check is a failing check
-            log.exception("llm tick error: %s", exc)
+            log.exception(
+                "model-observability tick error: %s. Next: verify pricing, "
+                "prompt, dataset, and threshold fields, then restart",
+                exc,
+            )
 
     def _check_cost(self, now: float) -> None:
         th = self._s.thresholds

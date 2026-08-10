@@ -62,7 +62,11 @@ def _post_json(url: str, payload: dict, timeout: float, label: str) -> None:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             resp.read()
     except Exception as exc:  # noqa: BLE001 - never let delivery crash a loop
-        log.error("%s delivery failed: %s", label, exc)
+        log.error(
+            "%s delivery failed: %s. Next: verify the channel endpoint, "
+            "credentials, and network route, then send a test alert",
+            label, exc,
+        )
 
 
 class ConsoleChannel:
@@ -168,7 +172,11 @@ class EmailChannel:
                     smtp.login(self.username, self.password)
                 smtp.send_message(msg)
         except Exception as exc:  # noqa: BLE001 - never let delivery crash a loop
-            log.error("email delivery failed: %s", exc)
+            log.error(
+                "email delivery failed: %s. Next: verify the mail host, port, "
+                "TLS mode, and credential environment variables, then send a test alert",
+                exc,
+            )
 
 
 class Notifier:
@@ -184,7 +192,11 @@ class Notifier:
             try:
                 channel.send(alert)
             except Exception as exc:  # noqa: BLE001 - one bad channel never blocks the rest
-                log.error("channel %s failed: %s", type(channel).__name__, exc)
+                log.error(
+                    "channel %s failed: %s. Next: fix that channel's endpoint "
+                    "or credentials and send a test alert; other channels continued",
+                    type(channel).__name__, exc,
+                )
 
     @classmethod
     def from_config(cls, config, store) -> "Notifier":
@@ -223,14 +235,20 @@ def _build_channel(entry: dict, env: dict):
     if kind == "webhook":
         url = secret("url_env") or entry.get("url")
         if not url:
-            log.warning("webhook channel skipped: no url configured")
+            log.warning(
+                "webhook channel skipped: no URL configured. Next: set the "
+                "environment variable named by url_env, then restart"
+            )
             return None
         return WebhookChannel(url, float(entry.get("timeout", 8)))
 
     if kind == "slack":
         url = secret("url_env") or entry.get("url")
         if not url:
-            log.warning("slack channel skipped: webhook url not set in env")
+            log.warning(
+                "chat webhook channel skipped: URL environment variable is unset. "
+                "Next: set the variable named by url_env, then restart"
+            )
             return None
         return SlackChannel(url, float(entry.get("timeout", 8)))
 
@@ -238,7 +256,10 @@ def _build_channel(entry: dict, env: dict):
         token = secret("token_env") or entry.get("token")
         chat_id = secret("chat_id_env") or entry.get("chat_id")
         if not token or not chat_id:
-            log.warning("telegram channel skipped: token or chat id not set")
+            log.warning(
+                "bot channel skipped: token or chat id is unset. Next: set the "
+                "variables named by token_env and chat_id_env, then restart"
+            )
             return None
         return TelegramChannel(token, chat_id, float(entry.get("timeout", 8)))
 
@@ -249,7 +270,10 @@ def _build_channel(entry: dict, env: dict):
         if isinstance(recipients, str):
             recipients = [recipients]
         if not host or not sender or not recipients:
-            log.warning("email channel skipped: host, from, or to missing")
+            log.warning(
+                "email channel skipped: host, from, or to is missing. Next: add "
+                "all three fields under this notification channel, then restart"
+            )
             return None
         return EmailChannel(
             host=host, port=int(entry.get("port", 587)),
@@ -260,5 +284,9 @@ def _build_channel(entry: dict, env: dict):
             timeout=float(entry.get("timeout", 10)),
         )
 
-    log.warning("unknown channel type '%s' skipped", kind)
+    log.warning(
+        "unknown channel type '%s' skipped. Next: use webhook, slack, telegram, "
+        "or email, then restart",
+        kind,
+    )
     return None

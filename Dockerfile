@@ -1,17 +1,17 @@
-# OpsWatch runs on the Python standard library alone, so there are no third-party
-# packages to install and nothing to audit. The image is small and the build is
-# fast.
-FROM python:3.12-slim
+# OpsWatch needs only a Python interpreter and certificate roots. The minimal
+# runtime omits a shell, package manager, installer, compiler, and OS utilities.
+FROM cgr.dev/chainguard/python:latest@sha256:69437de912cc3b5d36a2480b8fb0c3f658f151d8bc1978d19a6412be3a4983d5
 
 WORKDIR /app
 
-COPY opswatch/ ./opswatch/
-COPY datasets/ ./datasets/
-COPY config.example.json ./config.example.json
+COPY --chown=65532:65532 opswatch/ ./opswatch/
+COPY --chown=65532:65532 datasets/ ./datasets/
+COPY --chown=65532:65532 config.example.json ./config.example.json
 # Ship a small, self-contained config as the default so the container shows a
 # live dashboard the moment it starts. Mount your own over /app/config.json
 # (see docker-compose.yml) to run your real jobs and monitors.
-COPY config.docker.json ./config.json
+COPY --chown=65532:65532 config.docker.json ./config.json
+COPY --chown=65532:65532 container-data/ /data/
 
 # Bind the dashboard so it is reachable from outside the container, and keep the
 # database and runtime files on a mounted volume so they survive restarts.
@@ -25,7 +25,10 @@ ENV OPSWATCH_DASHBOARD_HOST=0.0.0.0 \
 VOLUME ["/data"]
 EXPOSE 8765
 
-HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
-  CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/healthz',timeout=2).read()==b'ok' else 1)"
+USER 65532:65532
 
-CMD ["python", "-m", "opswatch", "--config", "/app/config.json"]
+HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
+  CMD ["/usr/bin/python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8765/healthz',timeout=2).read()==b'ok' else 1)"]
+
+ENTRYPOINT ["/usr/bin/python"]
+CMD ["-m", "opswatch", "--config", "/app/config.json"]

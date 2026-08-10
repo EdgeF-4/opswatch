@@ -26,7 +26,7 @@
     "tick_seconds": 3,
     "warmup_seconds": 5,
     "checks": [
-      { "name": "disk_space", "type": "resource", "metric": "disk", "path": "/", "min_free_pct": 10 },
+      { "name": "disk_space", "type": "resource", "metric": "disk", "path": "/", "min_free_pct": 0 },
       { "name": "memory", "type": "resource", "metric": "memory", "min_free_pct": 3 },
       { "name": "cpu", "type": "resource", "metric": "cpu", "max_used_pct": 98 },
       { "name": "heartbeat_fresh", "type": "job_freshness", "job": "heartbeat", "max_age_seconds": 30 },

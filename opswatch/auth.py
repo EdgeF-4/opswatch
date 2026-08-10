@@ -66,7 +66,9 @@ def from_config(dashboard_cfg: dict, env: dict) -> BasicAuth | None:
     )
     if not password and not password_sha256:
         raise ValueError(
-            "dashboard auth is enabled but no password or password hash is set"
+            "dashboard auth is enabled but no password or password hash is set. "
+            "Next: set the environment variable named by password_env or "
+            "password_hash_env, or disable dashboard.auth.enabled"
         )
     return BasicAuth(username, password, password_sha256,
                      auth.get("realm", "OpsWatch"))

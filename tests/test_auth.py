@@ -49,7 +49,7 @@ class FromConfigTest(unittest.TestCase):
 
     def test_enabled_without_secret_fails_closed(self):
         cfg = {"auth": {"enabled": True, "password_env": "MISSING"}}
-        with self.assertRaisesRegex(ValueError, "auth is enabled"):
+        with self.assertRaisesRegex(ValueError, "auth is enabled.*Next:"):
             auth_mod.from_config(cfg, {})
 
     def test_enabled_with_hash_env(self):

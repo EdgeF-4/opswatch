@@ -90,12 +90,30 @@ class DashboardTest(unittest.TestCase):
             _post(self.base() + "/api/ingest", {"source": "x"},
                   {"X-OpsWatch-Token": "wrong"})
         self.assertEqual(ctx.exception.code, 401)
+        self.assertTrue(json.loads(ctx.exception.read())["next"])
 
     def test_ingest_requires_source(self):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             _post(self.base() + "/api/ingest", {"status": "ok"},
                   {"X-OpsWatch-Token": "tok"})
         self.assertEqual(ctx.exception.code, 400)
+        self.assertIn("source", json.loads(ctx.exception.read())["next"])
+
+    def test_ingest_rejects_unknown_status_with_recovery(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            _post(self.base() + "/api/ingest",
+                  {"source": "x", "status": "maybe"},
+                  {"X-OpsWatch-Token": "tok"})
+        self.assertEqual(ctx.exception.code, 400)
+        body = json.loads(ctx.exception.read())
+        self.assertIn("ok", body["error"])
+        self.assertIn("status", body["next"])
+
+    def test_unknown_route_names_recovery(self):
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            _get(self.base() + "/missing")
+        self.assertEqual(ctx.exception.code, 404)
+        self.assertTrue(json.loads(ctx.exception.read())["next"])
 
 
 class DashboardAuthTest(unittest.TestCase):
@@ -121,6 +139,7 @@ class DashboardAuthTest(unittest.TestCase):
             _get(self.base() + "/api/status")
         self.assertEqual(ctx.exception.code, 401)
         self.assertIn("Basic", ctx.exception.headers.get("WWW-Authenticate", ""))
+        self.assertIn("password", json.loads(ctx.exception.read())["next"])
 
     def test_protected_with_auth_succeeds(self):
         cred = base64.b64encode(b"admin:open-sesame").decode("ascii")
@@ -136,6 +155,7 @@ class DashboardAuthTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as ctx:
             _post(self.base() + "/api/ingest", {"source": "x"})
         self.assertEqual(ctx.exception.code, 404)
+        self.assertIn("enable", json.loads(ctx.exception.read())["next"])
 
 
 if __name__ == "__main__":

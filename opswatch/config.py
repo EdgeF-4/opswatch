@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+from copy import deepcopy
 from dataclasses import dataclass, field
 
 DEFAULTS = {
@@ -120,14 +121,61 @@ def _merge(base: dict, override: dict) -> dict:
 
 
 def load(path: str | None) -> Config:
-    data = dict(DEFAULTS)
-    if path and os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as fh:
-            data = _merge(DEFAULTS, json.load(fh))
+    data = deepcopy(DEFAULTS)
+    if path:
+        if not os.path.exists(path):
+            raise ValueError(
+                f"configuration file '{path}' does not exist. "
+                "Next: copy config.quickstart.json to that path or pass "
+                "--config config.quickstart.json"
+            )
+        if not os.path.isfile(path):
+            raise ValueError(
+                f"configuration path '{path}' is not a file. "
+                "Next: pass --config with a readable JSON file"
+            )
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                loaded = json.load(fh)
+        except json.JSONDecodeError as exc:
+            raise ValueError(
+                f"configuration file '{path}' is invalid JSON at line "
+                f"{exc.lineno}, column {exc.colno}. Next: fix that location "
+                "and rerun the same command"
+            ) from exc
+        except UnicodeError as exc:
+            raise ValueError(
+                f"configuration file '{path}' is not UTF-8. "
+                "Next: save it as UTF-8 JSON and rerun the same command"
+            ) from exc
+        except OSError as exc:
+            raise ValueError(
+                f"configuration file '{path}' cannot be read: {exc}. "
+                "Next: correct its path and read permissions, then rerun"
+            ) from exc
+        if not isinstance(loaded, dict):
+            raise ValueError(
+                f"configuration file '{path}' must contain a JSON object. "
+                "Next: start from config.quickstart.json and reapply your values"
+            )
+        data = _merge(DEFAULTS, loaded)
 
     # Environment overrides for the handful of values you tune per box.
     if "OPSWATCH_DASHBOARD_PORT" in os.environ:
-        data["dashboard"]["port"] = int(os.environ["OPSWATCH_DASHBOARD_PORT"])
+        raw_port = os.environ["OPSWATCH_DASHBOARD_PORT"]
+        try:
+            port = int(raw_port)
+        except ValueError as exc:
+            raise ValueError(
+                f"OPSWATCH_DASHBOARD_PORT must be an integer, got {raw_port!r}. "
+                "Next: set it to an unused port from 1 to 65535"
+            ) from exc
+        if not 1 <= port <= 65535:
+            raise ValueError(
+                f"OPSWATCH_DASHBOARD_PORT must be from 1 to 65535, got {port}. "
+                "Next: set it to an unused port in that range"
+            )
+        data["dashboard"]["port"] = port
     if "OPSWATCH_DASHBOARD_HOST" in os.environ:
         data["dashboard"]["host"] = os.environ["OPSWATCH_DASHBOARD_HOST"]
     if "OPSWATCH_STORE_PATH" in os.environ:

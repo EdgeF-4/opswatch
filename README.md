@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
   <img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10 or newer">
   <img src="https://img.shields.io/badge/dependencies-none-brightgreen.svg" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-154%20passing-brightgreen.svg" alt="154 tests passing">
+  <img src="https://img.shields.io/badge/tests-162%20passing-brightgreen.svg" alt="162 tests passing">
   <img src="https://img.shields.io/badge/white--label-yes-blueviolet.svg" alt="White-label">
 </p>
 
@@ -46,6 +46,105 @@ and eval result is verified.
 
 Prefer containers? `docker compose up --build` brings the stack up on
 [http://127.0.0.1:8765](http://127.0.0.1:8765) with a live dashboard out of the box.
+
+## Prove each capability
+
+The README claims are grouped into executable checks. All commands are local and
+use only synthetic data.
+
+```bash
+# Full incident, recovery, cost, drift, and evaluation receipt
+scripts/demo.sh
+
+# Scheduler, all monitor types, transition-only alerts, and persistence
+python3 -m unittest discover -s tests -p 'test_scheduler.py'
+python3 -m unittest discover -s tests -p 'test_monitors*.py'
+python3 -m unittest discover -s tests -p 'test_store*.py'
+python3 -m unittest discover -s tests -p 'test_notify*.py'
+
+# Dashboard, authentication, ingest, reporting, cost, drift, and evaluation
+python3 -m unittest discover -s tests -p 'test_dashboard*.py'
+python3 -m unittest discover -s tests -p 'test_auth.py'
+python3 -m unittest discover -s tests -p 'test_reporting.py'
+python3 -m unittest discover -s tests -p 'test_llm*.py'
+python3 -m unittest discover -s tests -p 'test_evalrun.py'
+
+# Complete regression suite
+python3 -m unittest discover -s tests
+```
+
+Container claims have a separate receipt because they exercise a different
+runtime boundary:
+
+```bash
+docker build --pull -t opswatch:2.0.0 .
+docker run -d --name opswatch-proof -p 127.0.0.1:8876:8765 opswatch:2.0.0
+curl -fsS http://127.0.0.1:8876/healthz
+docker inspect opswatch-proof --format '{{.Config.User}} {{.State.Health.Status}}'
+docker stop opswatch-proof
+```
+
+## What it does not do
+
+OpsWatch is a small-box control and evidence tool, not a complete observability
+platform.
+
+- It does not collect distributed traces, scrape arbitrary metrics, index full
+  logs, or replace a telemetry warehouse.
+- It does not provide clustering, leader election, replication, or automatic
+  failover. One process and one SQLite database are one failure domain.
+- It does not terminate TLS or provide federated identity. Keep it on loopback
+  or place a reviewed TLS proxy and access policy in front.
+- It does not execute a model request. It prices and evaluates records your
+  application supplies, so bad or incomplete records produce bad reports.
+- It does not automatically repair a failed job or endpoint.
+- It does not prove delivery through external notification accounts. Local
+  payload, transition, isolation, and failure behavior are tested.
+- It does not create a legal SLA, response-time promise, or deployment
+  guarantee.
+
+Do not use it when you need multi-region availability, regulated audit controls,
+an on-call organization, arbitrary log search, or a hosted service somebody else
+operates.
+
+## Failure guide
+
+Every startup and API failure names a next action. These drills prove the four
+most common operator mistakes.
+
+Missing config:
+
+```bash
+python3 -m opswatch --config does-not-exist.json
+# configuration file ... does not exist. Next: copy ... or pass --config ...
+```
+
+Malformed config:
+
+```bash
+bad_config="$(mktemp)"
+printf '{"dashboard":' > "$bad_config"
+python3 -m opswatch --config "$bad_config"
+# invalid JSON at line ... Next: fix that location and rerun ...
+```
+
+Occupied dashboard port:
+
+```bash
+OPSWATCH_DASHBOARD_PORT=8765 python3 -m opswatch --config config.quickstart.json
+# dashboard cannot listen ... Next: set OPSWATCH_DASHBOARD_PORT to an unused port
+```
+
+Authentication enabled with no secret:
+
+```bash
+python3 -m unittest tests.test_auth.FromConfigTest.test_enabled_without_secret_fails_closed
+# the asserted error says which secret variable to set or which setting to disable
+```
+
+Notification delivery is intentionally isolated. The alert remains in SQLite,
+other channels continue, and the log tells the operator to verify endpoint,
+credentials, and network route before sending a test alert.
 
 ## Features
 
@@ -107,6 +206,18 @@ flowchart TB
 ```
 
 The full design, module by module, is in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+### Design decision: one process and SQLite, not a distributed platform
+
+The scheduler, checks, dashboard, and notification fan-out share one process and
+one SQLite store. The obvious alternative is separate workers, a broker, and an
+external database. This design wins on a single server because install,
+backup, recovery, and failure inspection remain one-file operations.
+
+The cost is explicit. There is no horizontal scaling or independent failure
+domain, a blocked process can delay every loop, and operators must move to a
+distributed system before one host or one database stops being an acceptable
+risk.
 
 ## The dashboard
 
@@ -293,11 +404,12 @@ a grounding `context` and an explicit `quality`. Predictions come from a `predic
 on each record (offline replay, no key needed) or from a `predict(input)` callable you wire to your
 own model.
 
-## Deployment options
+## Non-binding deployment worksheet
 
-OpsWatch is open source and yours to run. If you would rather have it deployed, tuned, and watched
-for you, I offer three tiers. The managed tiers fold the separate scheduler, monitoring, and
-alerting subscriptions you are probably paying for now into one line.
+OpsWatch is open source and yours to run. The table below is retained only as a
+scope worksheet for an owner-reviewed conversation. It is not a current offer,
+price list, response promise, or guarantee. The repository cannot demonstrate
+commercial capacity.
 
 | | **Deploy** | **Deploy + Managed** | **Fully Managed** |
 |---|---|---|---|
@@ -312,7 +424,8 @@ alerting subscriptions you are probably paying for now into one line.
 | Custom job authoring | no | no | yes |
 | White-label for resale | no | no | yes |
 
-Deployed and working on your box within five business days, or you do not pay the final milestone.
+Any delivery date, price, support window, or acceptance condition must be agreed
+in writing by the owner after reviewing the target environment.
 
 For a scoped deployment, [open a deployment inquiry](../../issues/new?title=Deployment%20inquiry).
 Describe the jobs and monitors you need, but do not include credentials or private infrastructure
@@ -337,6 +450,18 @@ python3 -m unittest discover -s tests
 Every module has unit tests. Pure decision functions are tested directly; the dashboard, ingest,
 and network-touching pieces run against throwaway loopback servers, so the suite is fast and
 self-contained with no external dependencies.
+
+## Dependency policy
+
+The application imports only the Python standard library.
+
+The supported floor is Python 3.10.
+
+The container runtime is minimal Python 3.14 at an exact digest and runs as numeric
+UID and GID 65532 with a read-only application filesystem under Compose.
+
+See [DEPENDENCIES.md](DEPENDENCIES.md) for the pin, update rule, vulnerability
+checks, and the reason the runtime line is held.
 
 ## License
 

@@ -63,6 +63,7 @@ class RunnerTest(unittest.TestCase):
         runner.tick()  # still failing: no new alert
         self.assertEqual(len(self.notifier.alerts), 1)
         self.assertEqual(self.notifier.alerts[0].severity, "critical")
+        self.assertIn("Next:", self.notifier.alerts[0].detail)
 
     def test_recovery_alert_after_failure(self):
         mon = Monitor(name="m", type="job_freshness",
@@ -81,6 +82,7 @@ class RunnerTest(unittest.TestCase):
         runner = MonitorRunner([mon], self.store, self.notifier)
         runner.tick()
         self.assertEqual(self.store.get_state("monitor", "weird")["status"], "failing")
+        self.assertIn("Next:", self.store.get_state("monitor", "weird")["detail"])
 
 
 if __name__ == "__main__":
