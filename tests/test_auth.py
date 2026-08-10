@@ -47,9 +47,10 @@ class FromConfigTest(unittest.TestCase):
         self.assertIsNotNone(a)
         self.assertTrue(a.check(_header("ops", "letmein")))
 
-    def test_enabled_without_secret_fails_open(self):
+    def test_enabled_without_secret_fails_closed(self):
         cfg = {"auth": {"enabled": True, "password_env": "MISSING"}}
-        self.assertIsNone(auth_mod.from_config(cfg, {}))
+        with self.assertRaisesRegex(ValueError, "auth is enabled"):
+            auth_mod.from_config(cfg, {})
 
     def test_enabled_with_hash_env(self):
         digest = hashlib.sha256(b"pw").hexdigest()

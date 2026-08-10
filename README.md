@@ -8,9 +8,9 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
-  <img src="https://img.shields.io/badge/python-3-blue.svg" alt="Python 3">
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue.svg" alt="Python 3.10 or newer">
   <img src="https://img.shields.io/badge/dependencies-none-brightgreen.svg" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-152%20passing-brightgreen.svg" alt="152 tests passing">
+  <img src="https://img.shields.io/badge/tests-154%20passing-brightgreen.svg" alt="154 tests passing">
   <img src="https://img.shields.io/badge/white--label-yes-blueviolet.svg" alt="White-label">
 </p>
 
@@ -18,7 +18,7 @@ OpsWatch is one small Python process you install on a Linux box. It schedules yo
 the things that actually break, prices and grades the AI features you ship, and pages you on a state
 change through the channels you already use. There is no SaaS subscription, no per-task billing, and
 no third-party service in the loop: it is standard-library Python only, so it installs on a fresh
-server with nothing but `python3` and keeps running on its own. Every label, color, and logo comes
+server with Python 3.10 or newer and keeps running on its own. Every label, color, and logo comes
 from one config file, so the same install ships under any brand.
 
 <p align="center">
@@ -27,7 +27,7 @@ from one config file, so the same install ships under any brand.
 
 ## Run it in 60 seconds
 
-No setup, no keys, nothing to sign up for:
+No keys and nothing to sign up for. You only need Python 3.10 or newer:
 
 ```bash
 git clone https://github.com/EdgeF-4/opswatch.git
@@ -40,7 +40,9 @@ API goes down, a data pipeline reports a failure, and a scheduled sync stops che
 all three get caught, alert, and then clear, each one recorded as an incident that dents the uptime
 number. It then seeds an hour of model traffic across the cheap, standard, and hard tiers, ships a
 prompt change that drifts, and grades a labeled eval set, so the LLM panel shows live cost, a drift
-flag, and eval health. Open the dashboard URL it prints to follow along live.
+flag, and eval health. Open the dashboard URL it prints to follow along live. The script selects
+unused local ports and exits nonzero unless every promised incident, model-call record, drift flag,
+and eval result is verified.
 
 Prefer containers? `docker compose up --build` brings the stack up on
 [http://127.0.0.1:8765](http://127.0.0.1:8765) with a live dashboard out of the box.
@@ -77,8 +79,9 @@ Prefer containers? `docker compose up --build` brings the stack up on
 - **A polished dashboard** with a status board, per-monitor history strips, an incident timeline, an
   SLA report, and an LLM panel, all on one self-contained page. No front-end build, no CDN, nothing
   external to load.
-- **Optional built-in login** so the dashboard is safe to expose, and an optional token-gated ingest
-  endpoint for the heartbeat and webhook monitors.
+- **Optional built-in login** for dashboard access control, and an optional token-gated ingest
+  endpoint for the heartbeat and webhook monitors. Use a TLS reverse proxy before exposing either
+  endpoint on a public network.
 - **White-label theming**: brand name, logo, tagline, colors, and footer all come from the config,
   so the same install ships under any name.
 
@@ -125,10 +128,19 @@ One self-contained page, themed from your config, with six views:
 ## Run it directly
 
 ```bash
-cp config.example.json config.json
-python3 -m opswatch --config config.json
+python3 -m opswatch --config config.quickstart.json
 # dashboard on http://127.0.0.1:8765
 ```
+
+If that port is already in use, choose another without editing the config:
+
+```bash
+OPSWATCH_DASHBOARD_PORT=8876 python3 -m opswatch --config config.quickstart.json
+```
+
+The quickstart config uses only built-in jobs and local resource checks. For a real
+deployment, copy `config.example.json` to `config.json`, replace the illustrative
+jobs, monitors, and notification channels, then start with `--config config.json`.
 
 ## Install on a VPS
 
@@ -136,12 +148,15 @@ python3 -m opswatch --config config.json
 sudo ./deploy/install.sh
 ```
 
-That creates an unprivileged service user, installs the code under `/opt`, drops an editable config
-at `/etc/opswatch/config.json`, and registers a `systemd` service that restarts on failure and
-starts on boot. Logs and alerts stream to `journalctl -u opswatch -f`.
+That requires Python 3.10 or newer, creates an unprivileged service user,
+installs the code under `/opt`, drops an editable config at
+`/etc/opswatch/config.json`, and registers a `systemd` service that restarts on
+failure and starts on boot. Logs and alerts stream to `journalctl -u opswatch -f`.
 
-The dashboard binds to `127.0.0.1` only. Turn on the built-in login, put TLS and auth in front with
-[`deploy/Caddyfile.example`](deploy/Caddyfile.example), or both.
+The dashboard binds to `127.0.0.1` only. Before exposing it publicly, put TLS in front with
+[`deploy/Caddyfile.example`](deploy/Caddyfile.example). You can use the proxy login, the built-in
+login, or both for access control. If built-in auth is enabled without its password environment
+variable, OpsWatch now refuses to start instead of silently serving an unprotected dashboard.
 
 ## Run with Docker
 
@@ -296,6 +311,10 @@ alerting subscriptions you are probably paying for now into one line.
 | White-label for resale | no | no | yes |
 
 Deployed and working on your box within five business days, or you do not pay the final milestone.
+
+For a scoped deployment, [open a deployment inquiry](../../issues/new?title=Deployment%20inquiry).
+Describe the jobs and monitors you need, but do not include credentials or private infrastructure
+details in a public issue.
 
 ## Extending it
 

@@ -20,7 +20,11 @@ if [ "$(id -u)" -ne 0 ]; then
   echo "Run with sudo." >&2; exit 1
 fi
 
-command -v python3 >/dev/null || { echo "python3 is required." >&2; exit 1; }
+command -v python3 >/dev/null || { echo "Python 3.10 or newer is required." >&2; exit 1; }
+python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' || {
+  echo "Python 3.10 or newer is required." >&2
+  exit 1
+}
 
 echo "==> Creating service user '${APP_USER}'"
 id -u "$APP_USER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$APP_USER"

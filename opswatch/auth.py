@@ -51,9 +51,9 @@ class BasicAuth:
 def from_config(dashboard_cfg: dict, env: dict) -> BasicAuth | None:
     """Build a BasicAuth from the dashboard config, or None when auth is off.
 
-    Auth is also treated as off (with a warning) when it is switched on but no
-    password or hash has been provisioned, so a misconfiguration fails open to a
-    127.0.0.1-only dashboard rather than locking you out silently.
+    An enabled gate without a password is a configuration error. Failing at
+    startup is safer than silently exposing a dashboard whose operator expected
+    to be protected.
     """
     auth = dashboard_cfg.get("auth") or {}
     if not auth.get("enabled"):
@@ -65,7 +65,8 @@ def from_config(dashboard_cfg: dict, env: dict) -> BasicAuth | None:
         else auth.get("password_sha256")
     )
     if not password and not password_sha256:
-        log.warning("dashboard auth enabled but no password set; leaving auth off")
-        return None
+        raise ValueError(
+            "dashboard auth is enabled but no password or password hash is set"
+        )
     return BasicAuth(username, password, password_sha256,
                      auth.get("realm", "OpsWatch"))

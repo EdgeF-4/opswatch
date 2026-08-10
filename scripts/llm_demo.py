@@ -18,14 +18,15 @@ import urllib.request
 
 
 def post(base: str, token: str, record: dict) -> None:
+    """Post one record, raising when the demo server did not accept it."""
     body = json.dumps(record).encode()
     req = urllib.request.Request(
         base + "/api/llm/ingest", data=body, method="POST",
         headers={"Content-Type": "application/json", "X-OpsWatch-Token": token})
-    try:
-        urllib.request.urlopen(req, timeout=5).read()
-    except Exception:  # noqa: BLE001 - best effort for a demo
-        pass
+    with urllib.request.urlopen(req, timeout=5) as response:
+        payload = json.load(response)
+    if not payload.get("ok"):
+        raise RuntimeError("OpsWatch rejected a demo model-call record")
 
 
 def seed(base: str, token: str) -> int:

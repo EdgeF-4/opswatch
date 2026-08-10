@@ -2,8 +2,8 @@
 
 OpsWatch is a single Python process that runs three loops over one shared SQLite
 store, plus a dashboard that reads from it. Everything is standard library, so
-there is nothing to install beyond `python3` and nothing external to reach at
-runtime unless you wire up an outbound alert channel.
+there is nothing to install beyond Python 3.10 or newer and nothing external to
+reach at runtime unless you wire up an outbound alert channel.
 
 ```
                          +------------------+
@@ -57,8 +57,9 @@ tests/               unit tests, one file per module
 deploy/              install.sh, the systemd unit, and a Caddy reverse-proxy example
 scripts/             demo.sh (self-contained demo), llm_demo.py, demo_target.py, publish.sh
 datasets/            sample labeled dataset for the eval harness
-config.example.json  full configuration reference
-config.docker.json   small self-contained config baked into the container image
+config.example.json    full configuration reference
+config.quickstart.json safe local quickstart with no external targets
+config.docker.json     small self-contained config baked into the container image
 Dockerfile           standard-library image; docker-compose.yml runs it
 ```
 
@@ -102,6 +103,8 @@ Dockerfile           standard-library image; docker-compose.yml runs it
   notification path can never take down the loop that produced the alert.
 - **`auth.py`** is the optional dashboard basic-auth gate, comparing credentials
   in constant time against a password or SHA-256 hash read from the environment.
+  Enabling the gate without provisioning either secret is a startup error, so a
+  configuration mistake cannot silently disable the expected protection.
 - **`dashboard.py`** serves one self-contained page and a handful of JSON APIs,
   plus the token-gated ingest endpoints. The page is themed from the config at
   request time, so the same binary white-labels to any brand. The LLM view reads
