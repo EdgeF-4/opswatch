@@ -1,0 +1,37 @@
+# Run OpsWatch in a container:
+#
+#   docker compose up --build
+#   # dashboard on http://127.0.0.1:8765
+#
+# Out of the box this runs the example config so you see a working dashboard
+# immediately. To run your own jobs and monitors, copy config.example.json to
+# config.json, edit it, and uncomment the config volume below.
+services:
+  opswatch:
+    build: .
+    image: opswatch:2.0.0
+    container_name: opswatch
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      - OPSWATCH_DASHBOARD_HOST=0.0.0.0
+      - OPSWATCH_STORE_PATH=/data/opswatch.db
+      # Secret values are read from the operator environment, never from this
+      # file or the image. Add bare variable names here only when enabled:
+      # - OPSWATCH_WEBHOOK_URL
+      # - OPSWATCH_SMTP_PASSWORD
+      # - OPSWATCH_INGEST_TOKEN
+      # - OPSWATCH_DASHBOARD_PASSWORD
+    volumes:
+      - opswatch-data:/data
+      # Your own config (create config.json from config.example.json first):
+      # - ./config.json:/app/config.json:ro
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  opswatch-data:
