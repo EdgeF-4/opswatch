@@ -3,7 +3,7 @@
 #
 #   scripts/publish.sh
 #
-# It pushes the current commit to github.com/EdgeF-4/opswatch (branch "main" by
+# It pushes the current commit to a configured GitHub owner (branch "main" by
 # default; set PUBLISH_BRANCH to override), creating the public repository first
 # if it does not exist yet. A push credential is resolved in this order:
 #
@@ -16,13 +16,18 @@
 # remote URL, the process list, or your shell history.
 set -euo pipefail
 
-GH_USER="EdgeF-4"
+GH_USER="${GITHUB_OWNER:-}"
 REPO="opswatch"
 BRANCH="${PUBLISH_BRANCH:-main}"
 DESCRIPTION="Self-hosted automation monitoring and observability stack: scheduling, monitoring, alerting, and LLM cost and quality observability."
 REMOTE_URL="https://github.com/${GH_USER}/${REPO}.git"
 API="https://api.github.com"
 TOKEN_FILE="${HOME}/.config/gh_push_token"
+
+if [ -z "$GH_USER" ]; then
+  echo "error: set GITHUB_OWNER to the destination account" >&2
+  exit 2
+fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"

@@ -1,37 +1,23 @@
-<h1 align="center">OpsWatch</h1>
+# OpsWatch
 
-<p align="center">
-  <strong>A self-hosted automation monitoring and observability stack you run on your own server.</strong><br>
-  It runs your jobs on a schedule, watches that everything keeps working, tracks what your AI<br>
-  features cost, and alerts you the moment something breaks, so you find out before your customers do.
-</p>
+I built OpsWatch as a small, self-hosted control plane for scheduled jobs,
+health checks, incident history, and model-workload cost and quality signals.
+It runs as one standard-library Python process, stores state in SQLite, and
+alerts only when a monitored state changes.
 
-<p align="center">
-  <img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License">
-  <img src="https://img.shields.io/badge/python-3-blue.svg" alt="Python 3">
-  <img src="https://img.shields.io/badge/dependencies-none-brightgreen.svg" alt="No dependencies">
-  <img src="https://img.shields.io/badge/tests-164%20passing-brightgreen.svg" alt="164 tests passing">
-  <img src="https://img.shields.io/badge/white--label-yes-blueviolet.svg" alt="White-label">
-</p>
-
-OpsWatch is one small Python process you install on a Linux box. It schedules your jobs, monitors
-the things that actually break, prices and grades the AI features you ship, and pages you on a state
-change through the channels you already use. There is no SaaS subscription, no per-task billing, and
-no third-party service in the loop: it is standard-library Python only, so it installs on a fresh
-server with nothing but `python3` and keeps running on its own. Every label, color, and logo comes
-from one config file, so the same install ships under any brand.
+The point is simple: I want the operator to learn about a silent job, a failing
+endpoint, or a spend regression before a customer does, without adding another
+hosted control plane.
 
 <p align="center">
   <img src="docs/img/dashboard-overview.svg" alt="OpsWatch status dashboard: status board, KPIs, and a live alert feed" width="100%">
 </p>
 
-## Run it in 60 seconds
+## Quickstart
 
-No setup, no keys, nothing to sign up for:
+From an existing checkout, with Python 3 installed:
 
 ```bash
-git clone https://github.com/EdgeF-4/opswatch.git
-cd opswatch
 scripts/demo.sh
 ```
 
@@ -72,8 +58,8 @@ Prefer containers? `docker compose up --build` brings the stack up on
     with a trend
   - the same multi-channel **alerting** when cost spikes or an eval or drift crosses a threshold
 
-  It is config-driven and provider-agnostic: it works with Claude or any OpenAI-compatible API, and
-  no key is stored in the config or the repo.
+  It is config-driven and provider-agnostic, and no key is stored in the config
+  or the repository.
 - **A polished dashboard** with a status board, per-monitor history strips, an incident timeline, an
   SLA report, and an LLM panel, all on one self-contained page. No front-end build, no CDN, nothing
   external to load.
@@ -84,23 +70,23 @@ Prefer containers? `docker compose up --build` brings the stack up on
 
 ## Architecture
 
-OpsWatch is one process running a few loops over a shared SQLite store, plus a dashboard that reads
-from it. State lives in SQLite, so a restart loses nothing.
+OpsWatch is one process running a few loops over a shared SQLite store. State
+survives process restarts.
 
-```mermaid
-flowchart TB
-  cfg["config.json + env vars"] --> loader["config.load()"]
-  loader --> sched["Scheduler thread"]
-  loader --> mon["Monitor thread"]
-  loader --> llm["LLM watch thread (optional)"]
-  loader --> dash["Dashboard HTTP thread"]
-  sched --> store[("SQLite store")]
-  mon --> store
-  llm --> store
-  dash --> store
-  store -->|on a real state change| notify["Notifier"]
-  notify --> ch["console, file, Slack, Telegram, email, webhook"]
-  ext["your jobs and app"] -->|token-gated ingest| dash
+```text
+config + environment
+        |
+        v
+  scheduler -----> SQLite <----- monitors
+        |              ^              |
+        |              |              v
+        +---------- dashboard <---- app/job ingest
+                       |
+                       v
+             state-change notifier
+                       |
+             console / file / chat /
+                email / webhook
 ```
 
 The full design, module by module, is in [ARCHITECTURE.md](ARCHITECTURE.md).
@@ -254,7 +240,7 @@ track for drift, the eval suites to run, and the cost / drift / eval thresholds 
 
 Your application reports each prediction to the token-gated ingest endpoint. The stack prices it
 from your table (cost and tier are computed server-side) and the LLM panel fills in. The body is
-provider-agnostic, the same shape whether the call went to Claude or an OpenAI-compatible API:
+provider-agnostic:
 
 ```bash
 curl -fsS -X POST "$DASH/api/llm/ingest" -H "X-OpsWatch-Token: $TOKEN" \
@@ -276,71 +262,27 @@ a grounding `context` and an explicit `quality`. Predictions come from a `predic
 on each record (offline replay, no key needed) or from a `predict(input)` callable you wire to your
 own model.
 
-## AI cost governance from provider exports
+## Cost reports from provider exports
 
-The cost-governance CLI is the telemetry counterpart to an AI audit. It reads exported provider
-usage, normalizes every row to `model`, `tokens_in`, `tokens_out`, `cost_usd`, and UTC `day`, then
-writes daily and ISO-week Markdown reports. Each period shows total spend, per-model spend and token
-share, the frontier versus workhorse token mix, and its routing-policy result.
+The optional `opswatch.cost_governance` CLI normalizes supported usage exports,
+writes daily and weekly Markdown reports, and checks the observed routing mix
+against `policy.yaml`. It uses the exported cost rather than estimating it. A
+malformed row, ambiguous header, negative count, or non-USD currency fails
+closed with a file and row error. See `--help` for the provider-specific input
+flags and output options.
 
-Export CSV data with model, time bucket, input tokens, output tokens, and USD cost columns. The
-Anthropic collector accepts Console names such as `Date`, `Model`, `Uncached Input Tokens`,
-`Cache Read Input Tokens`, `Cache Creation Input Tokens`, `Output Tokens`, and `Cost (USD)`. The
-OpenAI collector accepts Usage Dashboard variants such as `start_time`, `model_id`,
-`prompt_tokens`, `completion_tokens`, `amount`, and `currency`. Headers are case-insensitive and
-spaces or punctuation can replace underscores. Extra workspace, project, API-key, service-tier,
-and request-count columns are ignored. A missing required field, malformed value, negative count,
-ambiguous header, or non-USD currency stops the run with a file and row error. Costs are taken from
-the export and are never guessed from a price table.
+## Limitations
 
-Edit [`policy.yaml`](policy.yaml) to identify frontier model IDs or shell-style model patterns and
-set their maximum share of total input plus output tokens. Every unmatched model is a workhorse:
-
-```yaml
-routing:
-  frontier_models:
-    - claude-opus-*
-    - gpt-5*
-  frontier_max_token_percent: 30
-```
-
-Generate both reports from one or more exports:
-
-```bash
-python3 -m opswatch.cost_governance \
-  --anthropic exports/anthropic-usage.csv \
-  --openai exports/openai-usage.csv \
-  --policy policy.yaml \
-  --daily-out reports/ai-costs-daily.md \
-  --weekly-out reports/ai-costs-weekly.md
-```
-
-Repeat either provider flag to combine non-overlapping export files. The command writes both reports
-before checking the result. It exits `0` when every daily and weekly period complies, `2` when a
-period violates the policy, and `1` for input, policy, or output errors. A policy violation is also
-printed to standard error and marked in the reports, which makes the command suitable for CI or a
-scheduled OpsWatch job.
-
-## Deployment options
-
-OpsWatch is open source and yours to run. If you would rather have it deployed, tuned, and watched
-for you, I offer three tiers. The managed tiers fold the separate scheduler, monitoring, and
-alerting subscriptions you are probably paying for now into one line.
-
-| | **Deploy** | **Deploy + Managed** | **Fully Managed** |
-|---|---|---|---|
-| One-time setup | $2,400 | $4,800 | $9,500 |
-| Monthly | none | $750/mo | $1,800/mo |
-| Jobs and monitors | up to 5 jobs, 3 monitors | up to 10 jobs, 6 monitors | unlimited, built to fit |
-| Notification channels | 2 | 2 | all you need |
-| Runbook + walkthrough | yes | yes | yes |
-| Monitoring + alert response | you run it | next business day | same business day, priority |
-| Monthly tuning + changes | not included | up to 3 / mo | up to 10 / mo |
-| Patching + security updates | not included | included | included |
-| Custom job authoring | no | no | yes |
-| White-label for resale | no | no | yes |
-
-Deployed and working on your box within five business days, or you do not pay the final milestone.
+- This is a single-node, single-process service backed by SQLite, not a
+  high-availability monitoring cluster.
+- Checks are polling based; sub-second alerting and distributed tracing are out
+  of scope.
+- Command jobs run with the service account's permissions. Operators still need
+  to review commands, filesystem access, and outbound destinations.
+- Chat, email, webhook, and live endpoint checks need network access and their
+  own credentials. The demo and test suite do not.
+- Model cost and quality views require the application to submit telemetry and
+  the operator to maintain an accurate price book or import usage exports.
 
 ## Extending it
 
