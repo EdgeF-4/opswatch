@@ -92,7 +92,10 @@ does not create duplicate alerts or incidents.
 Configuration failures stop startup before threads begin. The message names the
 invalid value and a next action.
 
-Dashboard API errors use a JSON object with `error` and `next` fields.
+Dashboard API errors use a JSON object with `error` and `next` fields. Store
+read and write failures become actionable `500` responses. Browser polling
+failures remain visible in a persistent alert with a health command and log
+action until a successful refresh clears it.
 
 Notification delivery failures are isolated per channel. The alert is already
 durable before delivery starts, remaining channels continue, and the log names

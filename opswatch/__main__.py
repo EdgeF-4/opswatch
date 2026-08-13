@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import logging
 import signal
+import sys
 import threading
 
 from . import __version__, auth as auth_mod, config as config_mod
@@ -22,8 +23,20 @@ from .scheduler import Job, Scheduler
 from .store import Store
 
 
+class ActionableArgumentParser(argparse.ArgumentParser):
+    def error(self, message: str) -> None:
+        self.print_usage(sys.stderr)
+        self.exit(
+            2,
+            f"{self.prog}: error: {message}. Next: run '{self.prog} --help', "
+            "correct the command, and rerun it\n",
+        )
+
+
 def build_argparser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="opswatch", description="Self-hosted ops stack")
+    p = ActionableArgumentParser(
+        prog="opswatch", description="Self-hosted ops stack"
+    )
     p.add_argument("--config", default="config.json", help="path to config JSON")
     p.add_argument("--version", action="version", version=f"opswatch {__version__}")
     return p

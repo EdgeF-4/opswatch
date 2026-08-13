@@ -2,6 +2,7 @@ import os
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 from opswatch.scheduler import Job, Scheduler, is_due
 from opswatch.store import Store
@@ -69,6 +70,10 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(len(self.notifier.alerts), 1)
         self.assertEqual(self.notifier.alerts[0].severity, "critical")
         self.assertIn("Next:", self.notifier.alerts[0].detail)
+        self.assertIn("Next:", self.store.last_run("bad").output_tail)
+        self.assertIn(
+            "Next:", self.store.get_state("job", "bad")["detail"]
+        )
 
     def test_recovery_emits_recovered_alert(self):
         bad = Job(name="x", kind="command", target="exit 1")
@@ -84,6 +89,18 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(self.store.last_run("u").status, "failed")
         self.assertEqual(self.store.last_run("u").exit_code, 127)
         self.assertIn("Next:", self.store.last_run("u").output_tail)
+
+    def test_store_failure_is_logged_with_next_action(self):
+        job = Job(name="broken-store", kind="command", target="exit 0")
+        scheduler = Scheduler([job], self.store, self.notifier)
+        with mock.patch.object(
+            self.store, "record_run", side_effect=OSError("read-only")
+        ):
+            with self.assertLogs("opswatch.scheduler", level="ERROR") as captured:
+                scheduler._run_job(job)
+        message = " ".join(captured.output)
+        self.assertIn("Next:", message)
+        self.assertIn("state-file", message)
 
 
 if __name__ == "__main__":

@@ -185,9 +185,19 @@ class Notifier:
         self._channels = channels
 
     def notify(self, alert: Alert) -> None:
-        self._store.record_alert(
-            alert.source, alert.severity, alert.title, alert.detail, alert.created_at
-        )
+        try:
+            self._store.record_alert(
+                alert.source, alert.severity, alert.title, alert.detail,
+                alert.created_at,
+            )
+        except Exception as exc:  # noqa: BLE001 - still try independent channels
+            log.error(
+                "alert could not be saved to the evidence store: %s. Next: "
+                "verify the state-file path, free space, and service-user write "
+                "permissions, then restart the service; delivery channels will "
+                "still be attempted",
+                exc,
+            )
         for channel in self._channels:
             try:
                 channel.send(alert)

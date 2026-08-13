@@ -11,18 +11,29 @@
 # Idempotent: safe to run again to update the code in place.
 set -euo pipefail
 
+install_error() {
+  local status=$?
+  echo "Installation stopped at line ${BASH_LINENO[0]} with exit ${status}. Next: inspect the command output above, correct the first reported problem, then rerun sudo ./deploy/install.sh." >&2
+  exit "$status"
+}
+trap install_error ERR
+
 APP_USER="opswatch"
 APP_DIR="/opt/opswatch"
 CONFIG="/etc/opswatch/config.json"
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "Run with sudo." >&2; exit 1
+  echo "Root access is required. Next: rerun this exact command: sudo ./deploy/install.sh" >&2
+  exit 1
 fi
 
-command -v python3 >/dev/null || { echo "Python 3.10 or newer is required." >&2; exit 1; }
+command -v python3 >/dev/null || {
+  echo "Python 3.10 or newer is required. Next: install Python, confirm it with python3 --version, then rerun sudo ./deploy/install.sh." >&2
+  exit 1
+}
 python3 -c 'import sys; raise SystemExit(sys.version_info < (3, 10))' || {
-  echo "Python 3.10 or newer is required." >&2
+  echo "Python 3.10 or newer is required. Next: upgrade Python, confirm it with python3 --version, then rerun sudo ./deploy/install.sh." >&2
   exit 1
 }
 

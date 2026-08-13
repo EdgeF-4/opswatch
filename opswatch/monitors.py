@@ -75,15 +75,29 @@ def check_http(params: dict) -> tuple[bool, str]:
             body = resp.read(65536).decode("utf-8", "replace") if contains else ""
         ms = int((time.time() - start) * 1000)
         if code != expect:
-            return False, f"{url} returned {code}, expected {expect} ({ms}ms)"
+            return False, (
+                f"{url} returned {code}, expected {expect} ({ms}ms). Next: "
+                "verify the endpoint and expected status, then rerun the check"
+            )
         if contains and contains not in body:
-            return False, f"{url} returned {code} but body missing '{contains}' ({ms}ms)"
+            return False, (
+                f"{url} returned {code} but body missing '{contains}' ({ms}ms). "
+                "Next: verify the endpoint response and configured contains value, "
+                "then rerun the check"
+            )
         if max_latency_ms is not None and ms > float(max_latency_ms):
-            return False, f"{url} returned {code} but took {ms}ms (ceiling {int(max_latency_ms)}ms)"
+            return False, (
+                f"{url} returned {code} but took {ms}ms "
+                f"(ceiling {int(max_latency_ms)}ms). Next: inspect endpoint latency "
+                "or raise max_latency_ms after review, then rerun the check"
+            )
         return True, f"{url} returned {code} in {ms}ms"
     except Exception as exc:  # noqa: BLE001 - an unreachable endpoint is the failure
         ms = int((time.time() - start) * 1000)
-        return False, f"{url} unreachable after {ms}ms: {exc}"
+        return False, (
+            f"{url} unreachable after {ms}ms: {exc}. Next: verify the URL, "
+            "service, DNS, and network route, then rerun the check"
+        )
 
 
 def check_disk(params: dict) -> tuple[bool, str]:
@@ -93,7 +107,11 @@ def check_disk(params: dict) -> tuple[bool, str]:
     free_pct = usage.free / usage.total * 100
     if free_pct >= min_free_pct:
         return True, f"{free_pct:.1f}% free on {path}"
-    return False, f"only {free_pct:.1f}% free on {path} (floor {min_free_pct}%)"
+    return False, (
+        f"only {free_pct:.1f}% free on {path} (floor {min_free_pct}%). "
+        "Next: free disk space or lower min_free_pct after review, then rerun "
+        "the check"
+    )
 
 
 def _cpu_used_pct(interval: float = 0.1) -> float:
@@ -140,23 +158,50 @@ def check_resource(params: dict) -> tuple[bool, str]:
             n = os.cpu_count() or 1
             used = min(100.0, 100.0 * os.getloadavg()[0] / n)
         ok = used <= ceiling
-        return ok, f"CPU at {used:.0f}% (ceiling {int(ceiling)}%)"
+        detail = f"CPU at {used:.0f}% (ceiling {int(ceiling)}%)"
+        if not ok:
+            detail += (
+                ". Next: inspect the busiest processes or raise max_used_pct "
+                "after review, then rerun the check"
+            )
+        return ok, detail
     if metric == "memory":
         floor = float(params.get("min_free_pct", 10))
         try:
             free = _memory_free_pct()
         except Exception as exc:  # noqa: BLE001
-            return False, f"memory unreadable: {exc}"
+            return False, (
+                f"memory unreadable: {exc}. Next: verify access to /proc/meminfo "
+                "or disable this monitor, then rerun the check"
+            )
         ok = free >= floor
-        return ok, f"{free:.0f}% memory free (floor {int(floor)}%)"
+        detail = f"{free:.0f}% memory free (floor {int(floor)}%)"
+        if not ok:
+            detail += (
+                ". Next: stop or resize memory-heavy workloads or lower "
+                "min_free_pct after review, then rerun the check"
+            )
+        return ok, detail
     if metric == "load":
         per_cpu = float(params.get("max_load_per_cpu", 2.0))
         n = os.cpu_count() or 1
         load1 = os.getloadavg()[0]
         ratio = load1 / n
         ok = ratio <= per_cpu
-        return ok, f"load {load1:.2f} over {n} cpu = {ratio:.2f}/cpu (ceiling {per_cpu})"
-    return False, f"unknown resource metric '{metric}'"
+        detail = (
+            f"load {load1:.2f} over {n} cpu = {ratio:.2f}/cpu "
+            f"(ceiling {per_cpu})"
+        )
+        if not ok:
+            detail += (
+                ". Next: inspect queued work or raise max_load_per_cpu after "
+                "review, then rerun the check"
+            )
+        return ok, detail
+    return False, (
+        f"unknown resource metric '{metric}'. Next: use disk, cpu, memory, or "
+        "load in this monitor's metric field, then rerun the check"
+    )
 
 
 def check_heartbeat(params: dict, store: Store,
@@ -167,11 +212,17 @@ def check_heartbeat(params: dict, store: Store,
     max_age = float(params["max_age_seconds"])
     last = store.last_ingest(source)
     if last is None:
-        return False, f"'{source}' has never checked in"
+        return False, (
+            f"'{source}' has never checked in. Next: post an ok event for this "
+            "source to /api/ingest and verify the ingest token"
+        )
     age = now - last["ts"]
     if age <= max_age:
         return True, f"'{source}' checked in {int(age)}s ago"
-    return False, f"'{source}' last checked in {int(age)}s ago (max {int(max_age)}s)"
+    return False, (
+        f"'{source}' last checked in {int(age)}s ago (max {int(max_age)}s). "
+        "Next: repair the source job and post a fresh ok event to /api/ingest"
+    )
 
 
 def check_webhook(params: dict, store: Store,
@@ -190,12 +241,20 @@ def check_webhook(params: dict, store: Store,
         return True, f"'{source}' has reported no events yet"
     detail = last["detail"] or ""
     if last["status"] == "fail":
-        return False, f"'{source}' reported a failure: {detail}".rstrip(": ")
+        cause = f"'{source}' reported a failure: {detail}".rstrip(": ")
+        return False, (
+            f"{cause}. Next: repair the upstream job and post an ok event for "
+            "this source to /api/ingest"
+        )
     max_age = params.get("max_age_seconds")
     if max_age is not None:
         age = now - last["ts"]
         if age > float(max_age):
-            return False, f"'{source}' last reported ok {int(age)}s ago (max {int(float(max_age))}s)"
+            return False, (
+                f"'{source}' last reported ok {int(age)}s ago "
+                f"(max {int(float(max_age))}s). Next: verify the upstream job "
+                "and post a fresh ok event to /api/ingest"
+            )
     return True, f"'{source}' last reported ok"
 
 
@@ -206,11 +265,18 @@ def check_job_freshness(params: dict, store: Store,
     max_age = float(params["max_age_seconds"])
     last = store.last_success(job)
     if last is None:
-        return False, f"job '{job}' has no successful run on record"
+        return False, (
+            f"job '{job}' has no successful run on record. Next: run the named "
+            "job, inspect its latest output, and correct its command or schedule"
+        )
     age = now - last.started_at
     if age <= max_age:
         return True, f"job '{job}' last succeeded {int(age)}s ago"
-    return False, f"job '{job}' last succeeded {int(age)}s ago (max {int(max_age)}s)"
+    return False, (
+        f"job '{job}' last succeeded {int(age)}s ago (max {int(max_age)}s). "
+        "Next: run the named job, inspect its latest output, and correct its "
+        "command or schedule"
+    )
 
 
 def check_log_pattern(params: dict, offsets: dict,
@@ -234,7 +300,10 @@ def check_log_pattern(params: dict, offsets: dict,
     try:
         size = os.path.getsize(path)
     except OSError as exc:
-        return False, f"log '{path}' unreadable: {exc}"
+        return False, (
+            f"log '{path}' unreadable: {exc}. Next: correct the path and "
+            "service-user read permissions, then rerun the check"
+        )
 
     if key not in offsets:
         offsets[key] = 0 if from_start else size
@@ -253,7 +322,10 @@ def check_log_pattern(params: dict, offsets: dict,
                if pattern.search(ln) and not (ignore_re and ignore_re.search(ln))]
     if len(matches) > max_matches:
         sample = matches[-1].strip()[:160]
-        return False, f"{len(matches)} match(es) in '{path}': {sample}"
+        return False, (
+            f"{len(matches)} match(es) in '{path}': {sample}. Next: inspect the "
+            "newest matching line, fix its cause, and rerun the check"
+        )
     return True, f"no new matches in '{path}'"
 
 

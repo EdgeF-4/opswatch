@@ -107,6 +107,13 @@ class Scheduler:
         try:
             status, exit_code, output, attempt = self._attempt_with_retries(job)
             self._handle_result(job, status, exit_code, output, attempt)
+        except Exception as exc:  # noqa: BLE001 - keep worker failures actionable
+            log.error(
+                "job '%s' worker failed before it could record a final state: %s. "
+                "Next: inspect the service logs and state-file permissions, "
+                "repair the first error, then rerun the job",
+                job.name, exc,
+            )
         finally:
             with self._lock:
                 self._running.discard(job.name)
@@ -117,6 +124,13 @@ class Scheduler:
             attempt += 1
             started = time.time()
             exit_code, output = self._execute(job)
+            if exit_code != 0 and "Next:" not in output:
+                cause = output.strip() or "job exited without diagnostic output"
+                output = (
+                    f"{cause}. Next: inspect the full command output in the "
+                    f"service logs, repair job '{job.name}' or its dependency, "
+                    "then rerun it"
+                )
             finished = time.time()
             status = "ok" if exit_code == 0 else "failed"
             self._store.record_run(Run(
@@ -126,7 +140,10 @@ class Scheduler:
             ))
             if status == "ok" or attempt > job.max_retries:
                 return status, exit_code, output, attempt
-            log.info("job %s failed (attempt %d), retrying", job.name, attempt)
+            log.info(
+                "job %s failed (attempt %d); retrying automatically",
+                job.name, attempt,
+            )
             time.sleep(min(2 ** (attempt - 1), 10))
 
     def _execute(self, job: Job) -> tuple[int, str]:
@@ -158,7 +175,7 @@ class Scheduler:
     def _handle_result(self, job: Job, status: str, exit_code: int,
                        output: str, attempt: int) -> None:
         new_state = "ok" if status == "ok" else "failing"
-        detail = (output[-200:] or "no output").replace("\n", " ")
+        detail = (output[-500:] or "no output").replace("\n", " ")
         changed, previous = self._store.transition("job", job.name, new_state, detail)
         if not changed:
             return

@@ -26,14 +26,16 @@ class CheckTest(unittest.TestCase):
     def test_disk_ok_and_fail_bounds(self):
         ok, _ = check_disk({"path": "/", "min_free_pct": 0})
         self.assertTrue(ok)
-        bad, _ = check_disk({"path": "/", "min_free_pct": 100})
+        bad, detail = check_disk({"path": "/", "min_free_pct": 100})
         self.assertFalse(bad)
+        self.assertIn("Next:", detail)
 
     def test_job_freshness_no_run_is_failure(self):
         ok, detail = check_job_freshness(
             {"job": "j", "max_age_seconds": 60}, self.store, now=1000)
         self.assertFalse(ok)
         self.assertIn("no successful run", detail)
+        self.assertIn("Next:", detail)
 
     def test_job_freshness_within_and_beyond_window(self):
         self.store.record_run(Run(job="j", status="ok", attempt=1, exit_code=0,
@@ -41,9 +43,10 @@ class CheckTest(unittest.TestCase):
         ok, _ = check_job_freshness(
             {"job": "j", "max_age_seconds": 60}, self.store, now=1030)
         self.assertTrue(ok)
-        stale, _ = check_job_freshness(
+        stale, detail = check_job_freshness(
             {"job": "j", "max_age_seconds": 60}, self.store, now=1200)
         self.assertFalse(stale)
+        self.assertIn("Next:", detail)
 
 
 class RunnerTest(unittest.TestCase):

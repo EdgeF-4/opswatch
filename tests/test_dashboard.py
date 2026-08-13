@@ -6,6 +6,7 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 from opswatch.auth import BasicAuth
 from opswatch.dashboard import start_dashboard
@@ -74,6 +75,26 @@ class DashboardTest(unittest.TestCase):
         _, body = _get(self.base() + "/")
         self.assertIn("Acme Ops", body)
         self.assertIn("Watching things", body)
+
+    def test_page_has_visible_actionable_refresh_failure(self):
+        _, body = _get(self.base() + "/")
+        self.assertIn('id="dashboard-error"', body)
+        self.assertIn('role="alert"', body)
+        self.assertIn("renderRefreshError(e)", body)
+        self.assertIn("Next: reload this page", body)
+        self.assertNotIn("keep trying on the next tick", body)
+
+    def test_store_read_failure_returns_actionable_500(self):
+        with mock.patch.object(
+            self.store, "all_states", side_effect=OSError("state file is unreadable")
+        ):
+            with self.assertRaises(urllib.error.HTTPError) as ctx:
+                _get(self.base() + "/api/status")
+            self.assertEqual(ctx.exception.code, 500)
+            problem = json.loads(ctx.exception.read())
+            self.assertIn("evidence store", problem["error"])
+            self.assertIn("service logs", problem["next"])
+            self.assertIn("restart", problem["next"])
 
     def test_ingest_records_event(self):
         code, body = _post(self.base() + "/api/ingest",

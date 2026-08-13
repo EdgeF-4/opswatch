@@ -115,6 +115,18 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
             return False
 
         def do_GET(self):
+            try:
+                self._handle_get()
+            except Exception as exc:  # noqa: BLE001 - return a useful operator error
+                log.error(
+                    "dashboard GET %s failed: %s. Next: inspect the OpsWatch "
+                    "service logs and state-file permissions, then restart the "
+                    "service and reload this page",
+                    self.path, exc,
+                )
+                self._send_internal_problem()
+
+        def _handle_get(self):
             path = self.path.split("?", 1)[0]
             if path == "/healthz":
                 self._send(200, b"ok", "text/plain")
@@ -141,6 +153,18 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
             self.do_GET()
 
         def do_POST(self):
+            try:
+                self._handle_post()
+            except Exception as exc:  # noqa: BLE001 - return a useful operator error
+                log.error(
+                    "dashboard POST %s failed: %s. Next: inspect the OpsWatch "
+                    "service logs and state-file permissions, then restart the "
+                    "service and resend the request",
+                    self.path, exc,
+                )
+                self._send_internal_problem()
+
+        def _handle_post(self):
             path = self.path.split("?", 1)[0]
             if path == "/api/ingest":
                 self._handle_ingest()
@@ -148,6 +172,22 @@ def _make_handler(store, display_brand, theme, report_windows, auth, ingest_toke
                 self._problem(
                     404, "ingest route not found",
                     "POST a heartbeat or failure event to /api/ingest",
+                )
+
+        def _send_internal_problem(self):
+            try:
+                self._problem(
+                    500,
+                    "dashboard could not read or write its local evidence store",
+                    "inspect the OpsWatch service logs and state-file permissions, "
+                    "then restart the service and retry this request",
+                )
+            except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+                log.error(
+                    "dashboard could not deliver its error response: %s. Next: "
+                    "reload the page; if it still fails, inspect the OpsWatch "
+                    "service logs and restart the service",
+                    exc,
                 )
 
         def _handle_ingest(self):
@@ -218,9 +258,25 @@ def start_dashboard(host: str, port: int, store, display_brand: str, theme: dict
 
     def serve():
         log.info("dashboard on http://%s:%d", host, port)
-        while not stop.is_set():
-            httpd.handle_request()
-        httpd.server_close()
+        try:
+            while not stop.is_set():
+                httpd.handle_request()
+        except OSError as exc:
+            log.error(
+                "dashboard request loop stopped: %s. Next: verify the listening "
+                "port and service permissions, then restart OpsWatch",
+                exc,
+            )
+        finally:
+            try:
+                httpd.server_close()
+            except OSError as exc:
+                log.error(
+                    "dashboard socket could not close cleanly: %s. Next: stop "
+                    "the OpsWatch process, verify the port is released, then "
+                    "restart it",
+                    exc,
+                )
 
     threading.Thread(target=serve, daemon=True).start()
     return httpd
@@ -296,6 +352,8 @@ PAGE = """<!doctype html>
   .mono { font-variant-numeric: tabular-nums; }
   footer { color: var(--muted); font-size: 12px; padding: 18px 24px; border-top: 1px solid var(--line); }
   .empty { color: var(--muted); padding: 14px 0; }
+  .problem { border: 1px solid var(--fail); background: color-mix(in srgb, var(--fail) 12%, transparent);
+             color: var(--ink); border-radius: 10px; padding: 12px 14px; margin-bottom: 18px; }
 </style>
 </head>
 <body>
@@ -317,6 +375,7 @@ PAGE = """<!doctype html>
   <button data-view="reports">Reports</button>
 </nav>
 <main>
+  <div id="dashboard-error" class="problem" role="alert" hidden></div>
   <section class="view active" id="overview">
     <div class="kpis" id="kpis"></div>
     <h2>Status board</h2>
@@ -383,7 +442,49 @@ function pct(v){ return (v==null?'--':Number(v).toFixed(2)+'%'); }
 function strip(hist){ if(!hist || !hist.length) return '<span class="muted">no data</span>';
   return '<span class="strip">'+hist.map(o=>'<i class="'+(o?'':'bad')+'"></i>').join('')+'</span>'; }
 function esc(s){ return (s==null?'':String(s)).replace(/[&<>]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
-async function getJSON(p){ const r = await fetch(p); if(!r.ok) throw new Error(r.status); return r.json(); }
+async function getJSON(p){
+  let r;
+  try{
+    r = await fetch(p);
+  }catch(e){
+    throw new Error('Cannot reach '+p+': '+(e.message||e)+'. Next: reload this page, run "curl -fsS '+
+      window.location.origin+'/healthz", and inspect the OpsWatch service logs if the health check fails.');
+  }
+  if(!r.ok){
+    let problem = {};
+    try{ problem = await r.json(); }
+    catch(e){ problem = {error: 'request returned HTTP '+r.status}; }
+    const cause = problem.error || ('request returned HTTP '+r.status);
+    const next = problem.next || ('reload this page, run "curl -fsS '+window.location.origin+
+      '/healthz", and inspect the OpsWatch service logs if the health check fails');
+    throw new Error(cause+'. Next: '+next);
+  }
+  try{
+    return await r.json();
+  }catch(e){
+    throw new Error(p+' returned invalid JSON: '+(e.message||e)+'. Next: inspect the OpsWatch service logs, '+
+      'restart the service, and reload this page.');
+  }
+}
+
+function clearRefreshError(){
+  const box = document.getElementById('dashboard-error');
+  box.hidden = true;
+  box.textContent = '';
+}
+
+function renderRefreshError(error){
+  const fallback = 'Dashboard refresh failed. Next: reload this page, run "curl -fsS '+
+    window.location.origin+'/healthz", and inspect the OpsWatch service logs if the health check fails.';
+  const message = error && error.message ? error.message : fallback;
+  const box = document.getElementById('dashboard-error');
+  box.textContent = message.includes('Next:') ? message : message+'. Next: '+fallback.split('Next: ')[1];
+  box.hidden = false;
+  const overall = document.getElementById('overall');
+  overall.textContent = 'dashboard unavailable';
+  overall.className = 'pill failing';
+  document.getElementById('updated').textContent = 'refresh failed';
+}
 
 async function renderStatus(){
   const d = await getJSON('/api/status');
@@ -458,7 +559,8 @@ async function refresh(){
     if(view==='incidents') await renderIncidents();
     else if(view==='reports') await renderReport();
     else await renderStatus();
-  }catch(e){ /* keep trying on the next tick */ }
+    clearRefreshError();
+  }catch(e){ renderRefreshError(e); }
 }
 refresh(); setInterval(refresh, 3000);
 </script>

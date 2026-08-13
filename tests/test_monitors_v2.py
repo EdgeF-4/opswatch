@@ -50,8 +50,9 @@ class HttpCheckTest(unittest.TestCase):
         self.assertIn("200", detail)
 
     def test_status_mismatch_fails(self):
-        ok, _ = check_http({"url": self.url(), "expect_status": 201})
+        ok, detail = check_http({"url": self.url(), "expect_status": 201})
         self.assertFalse(ok)
+        self.assertIn("Next:", detail)
 
     def test_body_contains(self):
         ok, _ = check_http({"url": self.url(), "contains": "pong"})
@@ -59,6 +60,7 @@ class HttpCheckTest(unittest.TestCase):
         bad, detail = check_http({"url": self.url(), "contains": "nope"})
         self.assertFalse(bad)
         self.assertIn("missing", detail)
+        self.assertIn("Next:", detail)
 
     def test_latency_ceiling_fails(self):
         # a ceiling below any real measurement guarantees the latency branch
@@ -66,10 +68,12 @@ class HttpCheckTest(unittest.TestCase):
         ok, detail = check_http({"url": self.url(), "max_latency_ms": -1})
         self.assertFalse(ok)
         self.assertIn("ceiling", detail)
+        self.assertIn("Next:", detail)
 
     def test_unreachable_is_failure(self):
-        ok, _ = check_http({"url": "http://127.0.0.1:1/", "timeout": 1})
+        ok, detail = check_http({"url": "http://127.0.0.1:1/", "timeout": 1})
         self.assertFalse(ok)
+        self.assertIn("Next:", detail)
 
 
 class ResourceCheckTest(unittest.TestCase):
@@ -80,26 +84,30 @@ class ResourceCheckTest(unittest.TestCase):
     def test_memory_bounds(self):
         ok, _ = check_resource({"metric": "memory", "min_free_pct": 0})
         self.assertTrue(ok)
-        bad, _ = check_resource({"metric": "memory", "min_free_pct": 100})
+        bad, detail = check_resource({"metric": "memory", "min_free_pct": 100})
         self.assertFalse(bad)
+        self.assertIn("Next:", detail)
 
     def test_cpu_bounds(self):
         ok, detail = check_resource({"metric": "cpu", "max_used_pct": 100})
         self.assertTrue(ok)
         self.assertIn("CPU", detail)
-        bad, _ = check_resource({"metric": "cpu", "max_used_pct": -1})
+        bad, detail = check_resource({"metric": "cpu", "max_used_pct": -1})
         self.assertFalse(bad)
+        self.assertIn("Next:", detail)
 
     def test_load_bounds(self):
         ok, _ = check_resource({"metric": "load", "max_load_per_cpu": 10000})
         self.assertTrue(ok)
-        bad, _ = check_resource({"metric": "load", "max_load_per_cpu": -1})
+        bad, detail = check_resource({"metric": "load", "max_load_per_cpu": -1})
         self.assertFalse(bad)
+        self.assertIn("Next:", detail)
 
     def test_unknown_metric_fails(self):
         ok, detail = check_resource({"metric": "bogus"})
         self.assertFalse(ok)
         self.assertIn("unknown", detail)
+        self.assertIn("Next:", detail)
 
 
 class HeartbeatCheckTest(unittest.TestCase):
@@ -115,15 +123,17 @@ class HeartbeatCheckTest(unittest.TestCase):
                                      self.store, now=1000)
         self.assertFalse(ok)
         self.assertIn("never", detail)
+        self.assertIn("Next:", detail)
 
     def test_within_and_beyond_window(self):
         self.store.record_ingest("s", "ok", "", now=1000)
         ok, _ = check_heartbeat({"source": "s", "max_age_seconds": 60},
                                 self.store, now=1030)
         self.assertTrue(ok)
-        stale, _ = check_heartbeat({"source": "s", "max_age_seconds": 60},
-                                   self.store, now=1100)
+        stale, detail = check_heartbeat({"source": "s", "max_age_seconds": 60},
+                                       self.store, now=1100)
         self.assertFalse(stale)
+        self.assertIn("Next:", detail)
 
 
 class WebhookCheckTest(unittest.TestCase):
@@ -144,6 +154,7 @@ class WebhookCheckTest(unittest.TestCase):
         ok, detail = check_webhook({"source": "a"}, self.store, now=11)
         self.assertFalse(ok)
         self.assertIn("downstream 500", detail)
+        self.assertIn("Next:", detail)
 
     def test_reported_ok_recovers(self):
         self.store.record_ingest("a", "fail", "x", now=10)
@@ -153,9 +164,10 @@ class WebhookCheckTest(unittest.TestCase):
 
     def test_stale_ok_with_max_age_fails(self):
         self.store.record_ingest("a", "ok", "", now=10)
-        ok, _ = check_webhook({"source": "a", "max_age_seconds": 30},
-                              self.store, now=100)
+        ok, detail = check_webhook({"source": "a", "max_age_seconds": 30},
+                                  self.store, now=100)
         self.assertFalse(ok)
+        self.assertIn("Next:", detail)
 
 
 class LogPatternCheckTest(unittest.TestCase):
@@ -177,6 +189,7 @@ class LogPatternCheckTest(unittest.TestCase):
             {"path": self.path, "pattern": "ERROR"}, offsets, "m")
         self.assertFalse(bad)
         self.assertIn("broke", detail)
+        self.assertIn("Next:", detail)
         # no new lines -> clears on the next check
         ok2, _ = check_log_pattern(
             {"path": self.path, "pattern": "ERROR"}, offsets, "m")
@@ -185,9 +198,10 @@ class LogPatternCheckTest(unittest.TestCase):
     def test_from_start_reads_whole_file(self):
         with open(self.path, "a", encoding="utf-8") as fh:
             fh.write("ERROR boom\n")
-        ok, _ = check_log_pattern(
+        ok, detail = check_log_pattern(
             {"path": self.path, "pattern": "ERROR", "from_start": True}, {}, "m")
         self.assertFalse(ok)
+        self.assertIn("Next:", detail)
 
     def test_ignore_pattern_excludes_lines(self):
         with open(self.path, "a", encoding="utf-8") as fh:
@@ -202,6 +216,7 @@ class LogPatternCheckTest(unittest.TestCase):
             {"path": "/no/such/file.log", "pattern": "x"}, {}, "m")
         self.assertFalse(ok)
         self.assertIn("unreadable", detail)
+        self.assertIn("Next:", detail)
 
 
 if __name__ == "__main__":

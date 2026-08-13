@@ -144,6 +144,23 @@ python3 -m unittest \
   tests.test_dashboard.DashboardTest.test_unknown_route_names_recovery
 ```
 
+### Dashboard data refresh failure
+
+If a dashboard API becomes unreachable, returns an error, or returns invalid
+JSON, the page keeps the last good data and renders a red failure notice with
+the failed route, cause, health command, and log action. It does not silently
+wait for the next polling tick.
+
+```bash
+python3 -m unittest \
+  tests.test_dashboard.DashboardTest.test_store_read_failure_returns_actionable_500 \
+  tests.test_dashboard.DashboardTest.test_page_has_visible_actionable_refresh_failure
+```
+
+The first test forces the local evidence store to fail. The API returns an
+actionable `500` response. The second verifies the page's persistent operator
+notice and recovery command.
+
 Notification failures are isolated. The alert remains in SQLite, other
 channels continue, and the log tells the operator to verify the endpoint,
 credentials, and network route before sending a test alert.
